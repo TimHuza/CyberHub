@@ -28,6 +28,7 @@ description: CyberHub security checklist — Markdown/XSS sanitization, file upl
 - The LLM must never trigger actions (DB writes, file access, PTM queries) by itself — only code paths chosen by the user's command (e.g. `/ptm`) do that.
 - Validate structured LLM output (QEF JSON) before saving; treat it as user input.
 - Keep Ollama bound to localhost; no cloud AI APIs without owner approval.
+- Exception: Codex for QEF quiz generation, run only in `CODEX_SOURCES_DIR` (outside the repo), sandboxed to that folder. The watcher calls it with `subprocess` (argument list, `shell=False`, timeout). Every file path written or read is checked to stay inside that folder.
 - Don't log full prompts containing personal school data at INFO level.
 
 ## Dependencies

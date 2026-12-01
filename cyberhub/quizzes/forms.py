@@ -1,0 +1,44 @@
+from django import forms
+
+from notes import services as notes_services
+
+from .models import MAX_QUESTIONS, MIN_QUESTIONS
+
+DEFAULT_QUESTIONS = 10
+
+
+class CreateQuizForm(forms.Form):
+    """The Create Quiz pop-up.
+
+    Field names match create_quiz_request()'s arguments, so the view can pass cleaned_data straight in.
+    """
+
+    name = forms.CharField(max_length=100)
+    # Choices are filled in __init__ from the user's own folders and notes.
+    folder_ids = forms.TypedMultipleChoiceField(label="Folders", coerce=int, required=False, widget=forms.CheckboxSelectMultiple)
+    note_ids = forms.TypedMultipleChoiceField(label="Notes", coerce=int, required=False, widget=forms.CheckboxSelectMultiple)
+    number_of_questions = forms.IntegerField(min_value=MIN_QUESTIONS, max_value=MAX_QUESTIONS, initial=DEFAULT_QUESTIONS)
+    allow_multiple_choice = forms.BooleanField(label="Multiple choice", required=False, initial=True)
+    allow_true_false = forms.BooleanField(label="True or false", required=False)
+    allow_materials = forms.BooleanField(label="Allow course materials", required=False)
+
+    def __init__(self, *args, user, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Read through NTT's services, never notes.models (CLAUDE.md integration rule).
+        # Kept on the form so the template can draw the folder/note tree without querying again.
+        self.user_folders = list(notes_services.get_folders(user))
+        self.user_notes = list(notes_services.get_notes(user, folder_ids=[folder.id for folder in self.user_folders]))
+        # Only the user's own IDs are valid choices, so another user's ID sent from an edited page
+        # fails with "not a valid choice" before it ever reaches the service.
+        self.fields["folder_ids"].choices = [(folder.id, folder.name) for folder in self.user_folders]
+        self.fields["note_ids"].choices = [(note.id, note.title) for note in self.user_notes]
+
+    def clean(self):
+        # add_error (not raise) so every problem is shown at once, not one per submit.
+        cleaned_data = super().clean()
+        if not cleaned_data.get("allow_multiple_choice") and not cleaned_data.get("allow_true_false"):
+            self.add_error(None, "Choose at least one question type.")
+        # Skip this check if a field already failed, so the user only sees the real problem.
+        if "folder_ids" in cleaned_data and "note_ids" in cleaned_data and not cleaned_data["folder_ids"] and not cleaned_data["note_ids"]:
+            self.add_error(None, "Choose at least one folder or note.")
+        return cleaned_data

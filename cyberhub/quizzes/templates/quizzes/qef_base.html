@@ -1,0 +1,23 @@
+{% extends "core/base.html" %}
+{% load static %}
+
+{# Shared QEF layout: its own sidebar, CSS and script. Pages that don't exist yet are greyed out. #}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'quizzes/css/qef.css' %}?v=1">
+{% endblock %}
+
+{% block sidebar_nav %}
+<nav class="offcanvas-body flex-column p-3" aria-label="Quiz Exam Forge">
+  <a class="qef-back" href="{% url 'core:home' %}" aria-label="Back to the CyberHub dashboard" title="Back to dashboard"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i></a>
+  <span class="qef-nav-link disabled" aria-disabled="true">Home</span>
+  <a class="qef-nav-link {% if request.resolver_match.url_name == 'list' %}active{% endif %}" href="{% url 'quizzes:list' %}"{% if request.resolver_match.url_name == 'list' %} aria-current="page"{% endif %}>Quiz</a>
+  <span class="qef-nav-link disabled" aria-disabled="true">Progress</span>
+  <hr class="qef-nav-divider">
+  <span class="qef-nav-link disabled" aria-disabled="true">Settings</span>
+</nav>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="{% static 'quizzes/js/qef.js' %}?v=2"></script>
+{% endblock %}

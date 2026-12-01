@@ -13,7 +13,9 @@ Generates quizzes for exam preparation and records results.
 - Review incorrect answers after a quiz.
 
 ## Implementation notes
-- Generation uses the local Ollama model (shared AI helper, see `aim.md` for LLM rules). Ask the model for **structured output (JSON)** and validate it before saving; handle malformed responses gracefully.
+- Generation loop (Codex, ChatGPT Plus): Create Quiz form → CyberHub writes `CODEX_SOURCES_DIR/requests/<stamp>-quiz.json` and exports chosen notes to `notes/<stamp>/` → `codex_watch` runs `codex exec` → Codex writes `quizzes/<stamp>-quiz.json` → user clicks Upload Quiz → QEF validates and saves. Template for Codex's rules: `docs/codex/AGENTS.md`.
+- Request: name, notes, allow-materials, number-of-questions (8–15), question-types (multiple-choice: 4 options, 1 correct; true-or-false). Codex's quiz JSON is untrusted input: validate before saving.
+- Optional fallback: local Ollama, same JSON formats and importer.
 - Long folders may exceed the model's context — plan for chunking/summarizing.
 - Store generated questions with the quiz so results stay meaningful even if source notes change later.
 - Track a quiz's state: created vs. completed.
