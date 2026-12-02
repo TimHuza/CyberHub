@@ -2,12 +2,14 @@ from collections import defaultdict
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db.models import F
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_GET, require_POST
 
 from .forms import CreateQuizForm, UploadQuizForm
 from .models import Quiz, QuizRequest
-from .services import QuizImportError, QuizRequestError, create_quiz_request, import_quiz, importable_requests, mark_ready_requests
+from .services import QuizImportError, QuizRequestError, create_quiz_request, delete_quiz_request, import_quiz, importable_requests, mark_ready_requests, toggle_pin
 
 
 def _notes_tree(form):
@@ -40,7 +42,8 @@ def _render_quiz_list(request, form, open_create_modal=False):
     # First, so the table and the Upload pop-up already see quizzes Codex finished since the last visit.
     mark_ready_requests(request.user)
     # select_related("quiz"): one query for the table, instead of one more per row for the Enter link.
-    quiz_requests = QuizRequest.objects.filter(user=request.user).select_related("quiz")
+    # Pinned quizzes first; rows without a quiz yet (NULL) count as not pinned.
+    quiz_requests = QuizRequest.objects.filter(user=request.user).select_related("quiz").order_by(F("quiz__is_pinned").desc(nulls_last=True), "-created_at")
     # The same list UploadQuizForm accepts, so the pop-up only offers quizzes that will pass the form.
     upload_requests = list(importable_requests(request.user))
     context = {"form": form, "notes_tree": _notes_tree(form), "quiz_requests": quiz_requests, "upload_requests": upload_requests, "open_create_modal": open_create_modal}
@@ -103,3 +106,23 @@ def quiz_detail(request, pk):
     # prefetch_related loads all questions and all choices in 2 queries, however long the quiz is.
     quiz = get_object_or_404(Quiz.objects.prefetch_related("questions__choices"), pk=pk, user=request.user)
     return render(request, "quizzes/quiz_detail.html", {"quiz": quiz})
+
+
+@login_required
+@require_POST
+def quiz_pin(request, pk):
+    """Pin or unpin a quiz (the 📌 button), then go back to the list."""
+    if toggle_pin(request.user, pk) is None:
+        raise Http404("Quiz not found.")
+    return redirect("quizzes:list")
+
+
+@login_required
+@require_POST
+def quiz_request_delete(request, pk):
+    """Delete a quiz request, its quiz and its files (after the confirmation pop-up)."""
+    name = delete_quiz_request(request.user, pk)
+    if name is None:
+        raise Http404("Quiz not found.")
+    messages.success(request, f"Quiz “{name}” was deleted.")
+    return redirect("quizzes:list")

@@ -1,4 +1,5 @@
 import json
+import shutil
 import tempfile
 from datetime import datetime
 from pathlib import Path
@@ -11,7 +12,7 @@ from django.test import TestCase, override_settings
 # Test setup only: app code reads notes through notes.services, never these models.
 from notes.models import Folder, Note
 from quizzes import services
-from quizzes.models import QuizRequest
+from quizzes.models import Question, Quiz, QuizRequest
 from quizzes.services import QuizRequestError, create_quiz_request, safe_path
 
 User = get_user_model()
@@ -207,3 +208,78 @@ class ReadyRequestTests(TestCase):
         self.make_request("2026-12-01-1006", status=QuizRequest.Status.READY, user=self.other_user)
 
         self.assertEqual(set(services.importable_requests(self.user)), {ready, failed})
+
+
+class PinAndDeleteTests(TestCase):
+    STAMP = "2026-12-01-1000"
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user(username="owner", password="test-pass-123")
+        cls.other_user = User.objects.create_user(username="other", password="test-pass-123")
+
+    def setUp(self):
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        self.sources = Path(temp_dir.name).resolve()
+        settings_override = override_settings(CODEX_SOURCES_DIR=str(self.sources))
+        settings_override.enable()
+        self.addCleanup(settings_override.disable)
+        self.quiz_request = self.make_request_with_files(self.STAMP)
+        self.quiz = Quiz.objects.create(user=self.user, request=self.quiz_request, name="OSINT basics")
+        Question.objects.create(quiz=self.quiz, order=1, question_type="true-or-false", text="Q?", explanation="E.")
+
+    def make_request_with_files(self, stamp, user=None):
+        for relative in [f"notes/{stamp}/1-tools.md", f"requests/{stamp}-quiz.json", f"quizzes/{stamp}-quiz.json"]:
+            path = self.sources / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("x", encoding="utf-8")
+        return QuizRequest.objects.create(user=user or self.user, name="OSINT basics", stamp=stamp, number_of_questions=10, status=QuizRequest.Status.IMPORTED)
+
+    def files_of(self, stamp):
+        return [self.sources / "notes" / stamp, self.sources / "requests" / f"{stamp}-quiz.json", self.sources / "quizzes" / f"{stamp}-quiz.json"]
+
+    # --- Pin ---
+
+    def test_toggle_pin_flips_is_pinned(self):
+        self.assertTrue(services.toggle_pin(self.user, self.quiz.id).is_pinned)
+        self.assertFalse(services.toggle_pin(self.user, self.quiz.id).is_pinned)
+
+    def test_other_user_cannot_pin(self):
+        self.assertIsNone(services.toggle_pin(self.other_user, self.quiz.id))
+        self.quiz.refresh_from_db()
+        self.assertFalse(self.quiz.is_pinned)
+
+    # --- Delete ---
+
+    def test_delete_removes_request_quiz_questions_and_files(self):
+        self.assertEqual(services.delete_quiz_request(self.user, self.quiz_request.id), "OSINT basics")
+        self.assertFalse(QuizRequest.objects.exists())
+        self.assertFalse(Quiz.objects.exists())
+        self.assertFalse(Question.objects.exists())
+        for path in self.files_of(self.STAMP):
+            self.assertFalse(path.exists(), path)
+
+    def test_delete_keeps_other_requests_files(self):
+        other_stamp = "2026-12-01-1001"
+        self.make_request_with_files(other_stamp)
+        services.delete_quiz_request(self.user, self.quiz_request.id)
+        for path in self.files_of(other_stamp):
+            self.assertTrue(path.exists(), path)
+
+    def test_other_user_cannot_delete(self):
+        self.assertIsNone(services.delete_quiz_request(self.other_user, self.quiz_request.id))
+        self.assertTrue(QuizRequest.objects.filter(id=self.quiz_request.id).exists())
+        for path in self.files_of(self.STAMP):
+            self.assertTrue(path.exists(), path)
+
+    def test_delete_works_when_files_are_already_gone(self):
+        shutil.rmtree(self.sources / "notes")
+        services.delete_quiz_request(self.user, self.quiz_request.id)
+        self.assertFalse(QuizRequest.objects.exists())
+
+    def test_odd_stamp_never_removes_the_whole_notes_folder(self):
+        # Can't happen with app-made stamps; this proves the safety check if it ever did.
+        odd = QuizRequest.objects.create(user=self.user, name="Odd", stamp="", number_of_questions=10)
+        services.delete_quiz_request(self.user, odd.id)
+        self.assertTrue((self.sources / "notes" / self.STAMP).exists())

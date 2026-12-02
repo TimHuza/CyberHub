@@ -216,6 +216,58 @@ class QuizUploadAndDetailViewTests(TestCase):
         self.assertContains(response, "Nmap")
         self.assertNotContains(response, "SECRET EXPLANATION")
 
+    def test_detail_hides_sidebar_but_keeps_top_bar(self):
+        quiz = self.make_quiz(self.user)
+        response = self.client.get(reverse("quizzes:detail", args=[quiz.id]))
+        self.assertNotContains(response, 'id="sidebar"')
+        self.assertNotContains(response, 'aria-label="Open menu"')
+        self.assertContains(response, 'class="ch-topbar"')
+        self.assertContains(response, 'aria-label="Account menu for owner"')
+        self.assertContains(response, '<div class="qef-focus-brand d-none d-lg-flex"><a class="ch-brand" href="%s">CyberHub</a></div>' % reverse("core:home"), html=True)
+
+    # --- Pin and delete ---
+
+    def test_pin_and_delete_need_login_and_post(self):
+        quiz = self.make_quiz(self.user)
+        urls = [reverse("quizzes:pin", args=[quiz.id]), reverse("quizzes:delete", args=[self.quiz_request.id])]
+        for url in urls:
+            with self.subTest(url=url):
+                self.assertEqual(self.client.get(url).status_code, 405)
+        self.client.logout()
+        for url in urls:
+            with self.subTest(url=url):
+                self.assertIn(resolve_url(settings.LOGIN_URL), self.client.post(url)["Location"])
+
+    def test_pin_moves_quiz_to_top_and_shows_unpin(self):
+        newer = QuizRequest.objects.create(user=self.user, name="Newer", stamp="2026-12-01-1001", number_of_questions=8)
+        quiz = self.make_quiz(self.user)
+        quiz.request = self.quiz_request
+        quiz.save()
+        response = self.client.post(reverse("quizzes:pin", args=[quiz.id]), follow=True)
+        self.assertRedirects(response, LIST_URL)
+        self.assertEqual(list(response.context["quiz_requests"]), [self.quiz_request, newer])
+        self.assertContains(response, 'aria-label="Unpin OSINT basics"')
+
+    def test_other_users_quiz_cannot_be_pinned_or_deleted(self):
+        their_quiz = self.make_quiz(self.other_user)
+        theirs = QuizRequest.objects.create(user=self.other_user, name="Theirs", stamp="2026-12-01-1001", number_of_questions=8)
+        self.assertEqual(self.client.post(reverse("quizzes:pin", args=[their_quiz.id])).status_code, 404)
+        self.assertEqual(self.client.post(reverse("quizzes:delete", args=[theirs.id])).status_code, 404)
+        their_quiz.refresh_from_db()
+        self.assertFalse(their_quiz.is_pinned)
+        self.assertTrue(QuizRequest.objects.filter(id=theirs.id).exists())
+
+    def test_delete_redirects_with_message(self):
+        response = self.client.post(reverse("quizzes:delete", args=[self.quiz_request.id]), follow=True)
+        self.assertRedirects(response, LIST_URL)
+        self.assertContains(response, "was deleted")
+        self.assertFalse(QuizRequest.objects.filter(id=self.quiz_request.id).exists())
+
+    def test_list_has_delete_button_and_confirmation_popup(self):
+        response = self.client.get(LIST_URL)
+        self.assertContains(response, 'data-delete-url="%s"' % reverse("quizzes:delete", args=[self.quiz_request.id]))
+        self.assertContains(response, 'id="delete-quiz-modal"')
+
     def test_detail_of_other_users_quiz_is_404(self):
         quiz = self.make_quiz(self.other_user)
         self.assertEqual(self.client.get(reverse("quizzes:detail", args=[quiz.id])).status_code, 404)

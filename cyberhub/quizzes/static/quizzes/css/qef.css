@@ -52,6 +52,12 @@ a.qef-nav-link:hover { background: var(--ch-surface-2); }
 .qef-status-ready { color: #22c55e; }
 .qef-status-imported { color: var(--ch-accent); }
 .qef-status-failed { color: #ef4444; }
+/* Pin and delete icon buttons in the Actions column. */
+.qef-icon-btn { color: var(--bs-secondary-color); border: 0; }
+.qef-icon-btn:hover, .qef-icon-btn:focus-visible { color: var(--ch-accent); }
+.qef-icon-btn.is-pinned { color: var(--ch-accent); }
+.qef-delete-btn:hover, .qef-delete-btn:focus-visible { color: #ef4444; }
+
 /* The "Details" list of import problems under a failed status. */
 .qef-problems { margin-top: 0.35rem; font-size: 0.875rem; color: var(--bs-secondary-color); }
 
@@ -74,10 +80,23 @@ a.qef-nav-link:hover { background: var(--ch-surface-2); }
 /* Upload Quiz pop-up */
 .qef-upload-row { padding: 0.4rem 0; }
 
-/* Quiz page (Enter) */
+/* Focus pages: the sidebar's logo box (.ch-sidebar-header), drawn at the left end of the top bar
+   with the same width, padding and divider line, so the logo sits exactly where it does elsewhere. */
+.qef-focus-brand {
+  align-self: stretch;
+  align-items: center;
+  width: 15rem;
+  flex-shrink: 0;
+  margin-left: -1.5rem; /* cancels the top bar's own left padding */
+  padding: 0 1.5rem;
+  border-right: 1px solid var(--ch-border);
+}
+
+/* Quiz page (Enter): one centred column, since this page has no sidebar. */
+.qef-quiz-page { max-width: 46rem; margin: 0 auto; }
 .qef-back-link { display: inline-block; margin-bottom: 1rem; color: var(--ch-text-strong); text-decoration: none; }
 .qef-back-link:hover, .qef-back-link:focus-visible { color: var(--ch-accent); }
-.qef-question-list { padding-left: 1.5rem; max-width: 48rem; }
+.qef-question-list { padding-left: 1.5rem; }
 .qef-question { margin-bottom: 1.75rem; }
 .qef-question-text { font-weight: 600; margin-bottom: 0.6rem; }
 .qef-choice {

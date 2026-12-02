@@ -8,7 +8,9 @@ Reads from CODEX_SOURCES_DIR:
 """
 import json
 import os
+import re
 import shutil
+import unicodedata
 from pathlib import Path
 
 from django.conf import settings
@@ -21,6 +23,7 @@ from notes import services as notes_services
 from .models import Choice, Question, Quiz, QuizRequest
 
 STAMP_FORMAT = "%Y-%m-%d-%H%M"
+STAMP_PATTERN = re.compile(r"\d{4}-\d{2}-\d{2}-\d{4}")
 MAX_SLUG_LENGTH = 60
 SAME_MINUTE_MESSAGE = "A quiz request was already created this minute. Please try again in a minute."
 
@@ -212,11 +215,25 @@ def read_quiz_file(path: Path):
         return json.loads(text)
     except json.JSONDecodeError as error:
         raise QuizImportError(f"The quiz file is not valid JSON (line {error.lineno}, column {error.colno}).")
+    except (ValueError, RecursionError):
+        # JSON that Python still refuses: nesting thousands of levels deep, or a number with
+        # thousands of digits. Without this, a hostile file would crash the page instead of failing.
+        raise QuizImportError("The quiz file is not valid JSON.")
 
 
 def _field_names(names) -> str:
-    # Field names come from the untrusted file, so shorten them before putting them in a message.
-    return ", ".join(f'"{name[:40]}"' for name in sorted(names)[:5])
+    # Field names come from the untrusted file, so shorten them and keep only printable characters
+    # before putting them in a message (no fake extra lines, nothing SQLite can't save).
+    return ", ".join('"' + "".join(char for char in name[:40] if char.isprintable()) + '"' for name in sorted(names)[:5])
+
+
+def _has_bad_characters(value: str) -> bool:
+    """True for text SQLite can't save (lone surrogates) or with control characters other than line breaks and tabs."""
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return True
+    return any(unicodedata.category(char) == "Cc" and char not in "\n\r\t" for char in value)
 
 
 def _check_fields(problems: list[str], where: str, item: dict, expected: set[str]) -> None:
@@ -231,6 +248,8 @@ def _check_fields(problems: list[str], where: str, item: dict, expected: set[str
 def _check_text(problems: list[str], where: str, field: str, value, max_length: int) -> None:
     if not isinstance(value, str) or not value.strip():
         problems.append(f'{where}: "{field}" must be non-empty text.')
+    elif _has_bad_characters(value):
+        problems.append(f'{where}: "{field}" contains characters that are not allowed.')
     elif len(value.strip()) > max_length:
         problems.append(f'{where}: "{field}" must be at most {max_length} characters (found {len(value.strip())}).')
 
@@ -329,6 +348,10 @@ def import_quiz(user, request_id: int) -> Quiz:
         raise QuizImportError("Quiz request not found.")
     if quiz_request.status == QuizRequest.Status.IMPORTED:
         raise QuizImportError(ALREADY_IMPORTED_MESSAGE)
+    # The service guards its own rule instead of trusting the form: Codex may still be writing
+    # the file of a waiting/generating request.
+    if quiz_request.status not in (QuizRequest.Status.READY, QuizRequest.Status.FAILED):
+        raise QuizImportError(NOT_READY_MESSAGE)
 
     try:
         path = quiz_file_path(quiz_request)
@@ -361,5 +384,53 @@ def import_quiz(user, request_id: int) -> Quiz:
             quiz_request.save(update_fields=["status", "error_message", "updated_at"])
     except IntegrityError:
         # Quiz.request is one-to-one: a second import running at the same moment (double-click) lands here.
-        raise QuizImportError(ALREADY_IMPORTED_MESSAGE)
+        # Any other integrity error is a real bug, so it is raised as-is instead of being hidden.
+        if Quiz.objects.filter(request=quiz_request).exists():
+            raise QuizImportError(ALREADY_IMPORTED_MESSAGE)
+        raise
     return quiz
+
+
+# ---------- Pin and delete ----------
+
+def toggle_pin(user, quiz_id: int) -> Quiz | None:
+    """Pin or unpin one of the user's quizzes. Returns None if it isn't theirs (or doesn't exist)."""
+    quiz = Quiz.objects.filter(user=user, id=quiz_id).first()
+    if quiz is None:
+        return None
+    quiz.is_pinned = not quiz.is_pinned
+    quiz.save(update_fields=["is_pinned"])
+    return quiz
+
+
+def _delete_request_files(stamp: str) -> None:
+    # A stamp the app made always looks like 2026-12-01-1530. Checking that first means an empty or odd
+    # stamp can never turn "notes/<stamp>" into the whole notes/ folder.
+    if not STAMP_PATTERN.fullmatch(stamp):
+        return
+    try:
+        notes_folder = safe_path("notes", stamp)
+        files = [safe_path("requests", f"{stamp}-quiz.json"), safe_path("quizzes", f"{stamp}-quiz.json")]
+    except QuizRequestError:
+        return  # CODEX_SOURCES_DIR not set up: there are no files to remove.
+    shutil.rmtree(notes_folder, ignore_errors=True)
+    for path in files:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass  # e.g. Codex has the file open; a leftover file does no harm.
+
+
+def delete_quiz_request(user, request_id: int) -> str | None:
+    """Delete one of the user's requests, its quiz and its files. Returns the name, or None if it isn't theirs."""
+    quiz_request = QuizRequest.objects.filter(user=user, id=request_id).first()
+    if quiz_request is None:
+        return None
+    with transaction.atomic():
+        # Quiz.request is SET_NULL (so cleaning up requests can't delete quizzes by accident),
+        # so here, where the user asked to delete both, the quiz is deleted explicitly.
+        Quiz.objects.filter(request=quiz_request).delete()
+        quiz_request.delete()
+    # Files last: if removing one fails, the database delete still stands and nothing is half-deleted.
+    _delete_request_files(quiz_request.stamp)
+    return quiz_request.name

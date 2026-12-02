@@ -49,9 +49,11 @@ CyberHub checks the file strictly. If any rule below is broken, the whole quiz i
 - multiple-choice:
   - exactly 1 option has `"correct": true`;
   - the other 3 are plausible but wrong;
-  - every option `text` is 1–200 characters, and no two options have the same text;
+  - every option `text` is 1–200 characters;
+  - no two options have the same text, ignoring upper/lower case and spaces at the start or end;
   - vary the position of the correct option between questions.
 - true-or-false: the `question` is a statement that is clearly true or clearly false.
 - Text must not be empty or only spaces. Use plain text, not HTML.
+- Text must not contain control characters. Line breaks and tabs are fine.
 - The whole file must be at most 100 KB.
 - Write valid JSON only: no comments and no trailing commas.

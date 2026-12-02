@@ -19,6 +19,17 @@ document.querySelectorAll("form.qef-modal").forEach((form) => {
   });
 });
 
+// Fill the shared Delete pop-up with the row that opened it: where to send the form, and the name to show.
+const deleteModal = document.getElementById("delete-quiz-modal");
+if (deleteModal) {
+  deleteModal.addEventListener("show.bs.modal", (event) => {
+    const button = event.relatedTarget;
+    deleteModal.querySelector("form").action = button.dataset.deleteUrl;
+    // textContent (not innerHTML), so a quiz name can never become HTML.
+    deleteModal.querySelector("[data-quiz-name]").textContent = button.dataset.quizName;
+  });
+}
+
 // Hide table rows whose name doesn't contain the search text. Runs only in the browser.
 const searchInput = document.getElementById("qef-search");
 const noMatchRow = document.getElementById("qef-no-match");

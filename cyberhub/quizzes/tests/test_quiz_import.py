@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest import mock
 
 from django.contrib.auth import get_user_model
-from django.db import DatabaseError
+from django.db import DatabaseError, IntegrityError
 from django.test import SimpleTestCase, TestCase, override_settings
 
 from quizzes.models import Choice, Question, Quiz, QuizRequest
@@ -133,6 +133,20 @@ class ValidateQuizDataTests(SimpleTestCase):
     def test_true_false_answer_must_be_a_real_boolean(self):
         self.assertProblem(quiz_data([mc_question(), tf_question(answer="true")]), '"answer" must be true or false')
 
+    def test_unsaveable_or_control_characters_are_rejected(self):
+        # A lone surrogate is valid in JSON ("\ud800") but SQLite can't save it.
+        self.assertProblem(quiz_data([mc_question(question="Bad \ud800 text"), tf_question()]), '"question" contains characters that are not allowed')
+        self.assertProblem(quiz_data([mc_question(), tf_question(explanation="Null\x00byte")]), '"explanation" contains characters that are not allowed')
+
+    def test_line_breaks_and_tabs_are_allowed(self):
+        self.assertEqual(self.problems_for(quiz_data([mc_question(explanation="Line one.\nLine two.\tDone."), tf_question()])), [])
+
+    def test_field_names_in_messages_are_printable_only(self):
+        problems = self.problems_for(quiz_data([mc_question(), tf_question()], **{"fake\nline": 1, "bad\ud800": 2}))
+        message = next(problem for problem in problems if "unknown field" in problem)
+        self.assertIn('"fakeline"', message)
+        self.assertIn('"bad"', message)
+
     def test_problems_are_capped(self):
         self.quiz_request.number_of_questions = 15
         problems = self.problems_for(quiz_data([mc_question(question="")] * 15))
@@ -220,6 +234,49 @@ class ImportQuizTests(TestCase):
         self.assertIn("not valid JSON", caught.exception.problems[0])
         self.quiz_request.refresh_from_db()
         self.assertEqual(self.quiz_request.status, QuizRequest.Status.FAILED)
+        self.assertNothingImported()
+
+    def test_json_python_refuses_marks_failed_instead_of_crashing(self):
+        deep_nesting = "[" * 50_000  # RecursionError inside json.loads
+        huge_number = '{"description": ' + "9" * 5_000 + "}"  # ValueError: over 4300 digits
+        for content in [deep_nesting, huge_number]:
+            with self.subTest(content=content[:20]):
+                self.write_quiz_file(content)
+                with self.assertRaises(QuizImportError) as caught:
+                    import_quiz(self.user, self.quiz_request.id)
+                self.assertIn("not valid JSON", caught.exception.problems[0])
+                self.quiz_request.refresh_from_db()
+                self.assertEqual(self.quiz_request.status, QuizRequest.Status.FAILED)
+        self.assertNothingImported()
+
+    def test_unsaveable_text_marks_failed_instead_of_crashing(self):
+        # json.dumps writes the lone surrogate as the escape \ud800, exactly as a hostile file could.
+        self.valid_data["questions"][0]["question"] = "Bad \ud800 text"
+        self.valid_data["bad\ud800field"] = 1
+        self.write_quiz_file(self.valid_data)
+        with self.assertRaises(QuizImportError):
+            import_quiz(self.user, self.quiz_request.id)
+        self.quiz_request.refresh_from_db()
+        self.assertEqual(self.quiz_request.status, QuizRequest.Status.FAILED)
+        self.assertIn("not allowed", self.quiz_request.error_message)
+        self.assertNothingImported()
+
+    def test_waiting_or_generating_request_is_not_imported(self):
+        self.write_quiz_file(self.valid_data)
+        for status in [QuizRequest.Status.WAITING, QuizRequest.Status.GENERATING]:
+            with self.subTest(status=status):
+                self.quiz_request.status = status
+                self.quiz_request.save()
+                with self.assertRaisesMessage(QuizImportError, NOT_READY_MESSAGE):
+                    import_quiz(self.user, self.quiz_request.id)
+        self.assertNothingImported()
+
+    def test_other_integrity_errors_are_not_hidden(self):
+        # Only a real duplicate import becomes "already imported"; anything else is a bug and must surface.
+        self.write_quiz_file(self.valid_data)
+        with mock.patch.object(Question.objects, "create", side_effect=IntegrityError("some other constraint")):
+            with self.assertRaises(IntegrityError):
+                import_quiz(self.user, self.quiz_request.id)
         self.assertNothingImported()
 
     def test_invalid_data_marks_failed_with_problems_and_saves_nothing(self):
