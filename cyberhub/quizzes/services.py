@@ -391,6 +391,24 @@ def import_quiz(user, request_id: int) -> Quiz:
     return quiz
 
 
+# ---------- Taking a quiz ----------
+
+def is_correct_choice(question: Question, choice_id: int) -> bool | None:
+    """Whether choice_id is the right answer to this question. None if it isn't one of this question's options.
+
+    Looking the choice up through the question means an ID from another question or quiz is refused.
+    """
+    choice = question.choices.filter(id=choice_id).first()
+    return None if choice is None else choice.is_correct
+
+
+def count_correct(quiz: Quiz, answers: dict[int, int]) -> int:
+    """How many answers ({question id: chosen choice id}) are right."""
+    # One query: the right choice of every question in this quiz.
+    correct = dict(Choice.objects.filter(question__quiz=quiz, is_correct=True).values_list("question_id", "id"))
+    return sum(1 for question_id, choice_id in answers.items() if correct.get(question_id) == choice_id)
+
+
 # ---------- Pin and delete ----------
 
 def toggle_pin(user, quiz_id: int) -> Quiz | None:

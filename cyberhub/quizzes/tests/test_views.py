@@ -206,15 +206,20 @@ class QuizUploadAndDetailViewTests(TestCase):
 
     # --- Enter (quiz page) ---
 
-    def test_detail_shows_questions_and_options_but_not_answers(self):
+    def test_detail_is_a_start_page_without_questions(self):
         quiz = self.make_quiz(self.user)
-        with self.assertNumQueries(5):  # session, user, quiz, questions, choices
+        Question.objects.create(quiz=quiz, order=2, question_type="true-or-false", text="Shodan scans the target itself.")
+        with self.assertNumQueries(4):  # session, user, quiz, question counts
             response = self.client.get(reverse("quizzes:detail", args=[quiz.id]))
         self.assertContains(response, "Imported quiz")
-        self.assertContains(response, "Which tool finds subdomains?")
-        self.assertContains(response, "theHarvester")
-        self.assertContains(response, "Nmap")
-        self.assertNotContains(response, "SECRET EXPLANATION")
+        self.assertContains(response, "About OSINT.")
+        self.assertContains(response, "2 questions")
+        self.assertContains(response, "1 multiple choice")
+        self.assertContains(response, "1 true or false")
+        self.assertContains(response, reverse("quizzes:start", args=[quiz.id]))
+        # Nothing from the questions themselves, so the quiz can't be previewed.
+        for text in ["Which tool finds subdomains?", "Shodan scans the target itself.", "theHarvester", "Nmap", "SECRET EXPLANATION"]:
+            self.assertNotContains(response, text)
 
     def test_detail_hides_sidebar_but_keeps_top_bar(self):
         quiz = self.make_quiz(self.user)

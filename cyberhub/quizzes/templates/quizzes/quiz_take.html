@@ -1,0 +1,57 @@
+{% extends "quizzes/qef_base.html" %}
+
+{% block title %}{{ quiz.name }} · CyberHub{% endblock %}
+
+{# Focus view, like the quiz page: no sidebar, the logo box drawn in the top bar instead. #}
+{% block sidebar %}{% endblock %}
+{% block sidebar_toggle %}<div class="qef-focus-brand d-none d-lg-flex"><a class="ch-brand" href="{% url 'core:home' %}">CyberHub</a></div>{% endblock %}
+
+{% block content %}
+<div class="qef-quiz-page">
+  <a class="qef-back-link" href="{% url 'quizzes:detail' quiz.id %}"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Leave quiz</a>
+
+  <header class="mb-3">
+    <h1 class="qef-title text-break">{{ quiz.name }}</h1>
+  </header>
+
+  <p class="text-body-secondary mb-1">{{ number }} / {{ total }}</p>
+  <div class="progress qef-progress mb-4" role="progressbar" aria-label="Quiz progress" aria-valuenow="{{ number }}" aria-valuemin="0" aria-valuemax="{{ total }}">
+    <div class="progress-bar" style="width: {% widthratio number total 100 %}%"></div>
+  </div>
+
+  <p class="qef-question-text text-break">{{ question.text }}</p>
+
+  {% if not answered %}
+    {# Each option is its own submit button, so one click answers (no JavaScript needed). #}
+    <form method="post" action="{% url 'quizzes:take' quiz.id %}">
+      {% csrf_token %}
+      {% for choice in choices %}
+        <button class="qef-choice qef-choice-button text-break" type="submit" name="choice" value="{{ choice.id }}">{{ choice.text }}</button>
+      {% endfor %}
+    </form>
+  {% else %}
+    {# The right option is always green; the chosen one is red if it was wrong. Icons and hidden text say the same for screen readers and colour-blind users. #}
+    <ul class="list-unstyled mb-0">
+      {% for choice in choices %}
+        {% if choice.is_correct %}
+          <li class="qef-choice qef-choice-correct text-break"><i class="fa-solid fa-check me-2" aria-hidden="true"></i>{{ choice.text }}<span class="visually-hidden"> (correct answer{% if choice.id == chosen_id %}, your answer{% endif %})</span></li>
+        {% elif choice.id == chosen_id %}
+          <li class="qef-choice qef-choice-wrong text-break"><i class="fa-solid fa-xmark me-2" aria-hidden="true"></i>{{ choice.text }}<span class="visually-hidden"> (your answer)</span></li>
+        {% else %}
+          <li class="qef-choice text-break">{{ choice.text }}</li>
+        {% endif %}
+      {% endfor %}
+    </ul>
+
+    <div class="qef-feedback {% if answered_correctly %}qef-feedback-correct{% else %}qef-feedback-wrong{% endif %}" role="status">
+      <p class="fw-semibold mb-1">{% if answered_correctly %}That's right!{% else %}Not quite.{% endif %}</p>
+      {% if question.explanation %}<p class="mb-0 text-break">{{ question.explanation }}</p>{% endif %}
+    </div>
+
+    <form method="post" action="{% url 'quizzes:next' quiz.id %}">
+      {% csrf_token %}
+      <button class="btn btn-accent" type="submit">{% if is_last %}See result{% else %}Next{% endif %}</button>
+    </form>
+  {% endif %}
+</div>
+{% endblock %}

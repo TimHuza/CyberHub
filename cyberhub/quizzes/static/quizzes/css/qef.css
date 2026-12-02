@@ -96,8 +96,6 @@ a.qef-nav-link:hover { background: var(--ch-surface-2); }
 .qef-quiz-page { max-width: 46rem; margin: 0 auto; }
 .qef-back-link { display: inline-block; margin-bottom: 1rem; color: var(--ch-text-strong); text-decoration: none; }
 .qef-back-link:hover, .qef-back-link:focus-visible { color: var(--ch-accent); }
-.qef-question-list { padding-left: 1.5rem; }
-.qef-question { margin-bottom: 1.75rem; }
 .qef-question-text { font-weight: 600; margin-bottom: 0.6rem; }
 .qef-choice {
   padding: 0.45rem 0.8rem;
@@ -106,3 +104,28 @@ a.qef-nav-link:hover { background: var(--ch-surface-2); }
   border-radius: 0.4rem;
   background: var(--ch-surface);
 }
+
+/* Taking a quiz. Green and red come from Bootstrap's success/danger colours, which follow light and dark mode. */
+.qef-progress { height: 0.4rem; background: var(--ch-border); }
+.qef-progress .progress-bar { background: var(--ch-accent); }
+.qef-choice-button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.qef-choice-button:hover, .qef-choice-button:focus-visible { border-color: var(--ch-accent); background: var(--ch-accent-soft); }
+.qef-choice-correct { border-color: var(--bs-success); background: var(--bs-success-bg-subtle); color: var(--bs-success-text-emphasis); }
+.qef-choice-wrong { border-color: var(--bs-danger); background: var(--bs-danger-bg-subtle); color: var(--bs-danger-text-emphasis); }
+.qef-feedback {
+  margin: 1rem 0 1.25rem;
+  padding: 0.9rem 1rem;
+  border-left: 4px solid var(--ch-border-strong);
+  border-radius: 0.4rem;
+  background: var(--ch-surface);
+}
+.qef-feedback-correct { border-left-color: var(--bs-success); }
+.qef-feedback-wrong { border-left-color: var(--bs-danger); }
+.qef-score { font-size: 3rem; font-weight: 700; color: var(--ch-text-strong); }

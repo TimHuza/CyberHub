@@ -1,0 +1,176 @@
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.shortcuts import resolve_url
+from django.test import TestCase
+from django.urls import reverse
+
+from quizzes.models import Choice, Question, Quiz
+from quizzes.services import count_correct, is_correct_choice
+
+User = get_user_model()
+
+
+def make_quiz(user, name="Recon") -> Quiz:
+    """A two-question quiz: multiple choice (option B is right), then true-or-false (False is right)."""
+    quiz = Quiz.objects.create(user=user, name=name)
+    first = Question.objects.create(quiz=quiz, order=1, question_type=Question.QuestionType.MULTIPLE_CHOICE, text="Which tool collects subdomains?", explanation="theHarvester searches public sources.")
+    for order, (text, is_correct) in enumerate([("Nmap", False), ("theHarvester", True), ("Hydra", False), ("John", False)], start=1):
+        Choice.objects.create(question=first, order=order, text=text, is_correct=is_correct)
+    second = Question.objects.create(quiz=quiz, order=2, question_type=Question.QuestionType.TRUE_OR_FALSE, text="Passive recon sends packets.", explanation="Passive recon only uses public information.")
+    Choice.objects.create(question=second, order=1, text="True", is_correct=False)
+    Choice.objects.create(question=second, order=2, text="False", is_correct=True)
+    return quiz
+
+
+def choice(quiz: Quiz, question_order: int, text: str) -> Choice:
+    return Choice.objects.get(question__quiz=quiz, question__order=question_order, text=text)
+
+
+class TakeQuizServiceTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.quiz = make_quiz(User.objects.create_user(username="owner", password="test-pass-123"))
+        cls.first = cls.quiz.questions.get(order=1)
+
+    def test_is_correct_choice(self):
+        self.assertIs(is_correct_choice(self.first, choice(self.quiz, 1, "theHarvester").id), True)
+        self.assertIs(is_correct_choice(self.first, choice(self.quiz, 1, "Nmap").id), False)
+
+    def test_is_correct_choice_refuses_another_questions_option(self):
+        self.assertIsNone(is_correct_choice(self.first, choice(self.quiz, 2, "False").id))
+        self.assertIsNone(is_correct_choice(self.first, 999999))
+
+    def test_count_correct(self):
+        second = self.quiz.questions.get(order=2)
+        answers = {self.first.id: choice(self.quiz, 1, "theHarvester").id, second.id: choice(self.quiz, 2, "True").id}
+        self.assertEqual(count_correct(self.quiz, answers), 1)
+        self.assertEqual(count_correct(self.quiz, {}), 0)
+
+    def test_count_correct_ignores_right_choice_given_to_the_wrong_question(self):
+        second = self.quiz.questions.get(order=2)
+        self.assertEqual(count_correct(self.quiz, {second.id: choice(self.quiz, 1, "theHarvester").id}), 0)
+
+
+class TakeQuizViewTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user(username="owner", password="test-pass-123")
+        cls.other_user = User.objects.create_user(username="other", password="test-pass-123")
+        cls.quiz = make_quiz(cls.user)
+        cls.other_quiz = make_quiz(cls.other_user, name="Theirs")
+
+    def setUp(self):
+        self.client.force_login(self.user)
+
+    def url(self, name, quiz=None):
+        return reverse(f"quizzes:{name}", args=[(quiz or self.quiz).id])
+
+    def progress(self):
+        return self.client.session.get(f"qef_take_{self.quiz.id}")
+
+    def answer(self, question_order, text):
+        return self.client.post(self.url("take"), {"choice": choice(self.quiz, question_order, text).id})
+
+    # --- Access rules ---
+
+    def test_pages_need_login(self):
+        self.client.logout()
+        for method, name in [("post", "start"), ("get", "take"), ("post", "take"), ("post", "next"), ("get", "result")]:
+            with self.subTest(name=name, method=method):
+                response = getattr(self.client, method)(self.url(name))
+                self.assertEqual(response.status_code, 302)
+                self.assertIn(resolve_url(settings.LOGIN_URL), response["Location"])
+
+    def test_wrong_methods_are_refused(self):
+        self.assertEqual(self.client.get(self.url("start")).status_code, 405)
+        self.assertEqual(self.client.get(self.url("next")).status_code, 405)
+        self.assertEqual(self.client.post(self.url("result")).status_code, 405)
+
+    def test_another_users_quiz_is_not_found(self):
+        for method, name in [("post", "start"), ("get", "take"), ("post", "take"), ("post", "next"), ("get", "result")]:
+            with self.subTest(name=name, method=method):
+                self.assertEqual(getattr(self.client, method)(self.url(name, self.other_quiz)).status_code, 404)
+
+    def test_pages_without_start_go_back_to_the_quiz_page(self):
+        for method, name in [("get", "take"), ("post", "next"), ("get", "result")]:
+            with self.subTest(name=name, method=method):
+                self.assertRedirects(getattr(self.client, method)(self.url(name)), self.url("detail"))
+
+    # --- Answering ---
+
+    def test_detail_page_has_start_button(self):
+        self.assertContains(self.client.get(self.url("detail")), self.url("start"))
+
+    def test_start_shows_first_question_without_spoilers(self):
+        self.assertRedirects(self.client.post(self.url("start")), self.url("take"))
+        self.assertEqual(self.progress(), {"position": 0, "answers": {}})
+        response = self.client.get(self.url("take"))
+        self.assertContains(response, "Which tool collects subdomains?")
+        self.assertContains(response, "1 / 2")
+        self.assertContains(response, 'name="choice"', count=4)
+        self.assertNotContains(response, "theHarvester searches public sources.")
+        self.assertNotContains(response, "qef-choice-correct")
+
+    def test_right_answer(self):
+        self.client.post(self.url("start"))
+        self.assertRedirects(self.answer(1, "theHarvester"), self.url("take"))
+        response = self.client.get(self.url("take"))
+        self.assertContains(response, "That's right!")
+        self.assertContains(response, "theHarvester searches public sources.")
+        self.assertContains(response, "qef-choice-correct", count=1)
+        self.assertNotContains(response, "qef-choice-wrong")
+        self.assertNotContains(response, 'name="choice"')
+
+    def test_wrong_answer_shows_right_one_and_explanation(self):
+        self.client.post(self.url("start"))
+        self.answer(1, "Nmap")
+        response = self.client.get(self.url("take"))
+        self.assertContains(response, "Not quite.")
+        self.assertContains(response, "theHarvester searches public sources.")
+        self.assertContains(response, "qef-choice-correct", count=1)
+        self.assertContains(response, "qef-choice-wrong", count=1)
+
+    def test_bad_choices_are_not_saved(self):
+        self.client.post(self.url("start"))
+        for value in ["", "abc", "999999", str(choice(self.quiz, 2, "False").id), str(choice(self.other_quiz, 1, "theHarvester").id)]:
+            with self.subTest(value=value):
+                self.assertRedirects(self.client.post(self.url("take"), {"choice": value}), self.url("take"))
+                self.assertEqual(self.progress()["answers"], {})
+
+    def test_first_answer_counts(self):
+        self.client.post(self.url("start"))
+        self.answer(1, "Nmap")
+        self.answer(1, "theHarvester")
+        first = self.quiz.questions.get(order=1)
+        self.assertEqual(self.progress()["answers"], {str(first.id): choice(self.quiz, 1, "Nmap").id})
+
+    def test_next_needs_an_answer(self):
+        self.client.post(self.url("start"))
+        self.client.post(self.url("next"))
+        self.assertEqual(self.progress()["position"], 0)
+
+    # --- Finishing ---
+
+    def test_whole_quiz_then_result(self):
+        self.client.post(self.url("start"))
+        self.answer(1, "theHarvester")
+        self.client.post(self.url("next"))
+        response = self.client.get(self.url("take"))
+        self.assertContains(response, "2 / 2")
+        self.answer(2, "True")
+        self.assertContains(self.client.get(self.url("take")), "See result")
+        # After the last question, take sends the user on to the result.
+        self.assertRedirects(self.client.post(self.url("next")), self.url("take"), target_status_code=302)
+        self.assertRedirects(self.client.get(self.url("take")), self.url("result"))
+        self.assertContains(self.client.get(self.url("result")), "1 / 2")
+
+    def test_result_before_finishing_goes_back_to_question(self):
+        self.client.post(self.url("start"))
+        self.assertRedirects(self.client.get(self.url("result")), self.url("take"))
+
+    def test_start_again_resets_progress(self):
+        self.client.post(self.url("start"))
+        self.answer(1, "theHarvester")
+        self.client.post(self.url("next"))
+        self.client.post(self.url("start"))
+        self.assertEqual(self.progress(), {"position": 0, "answers": {}})
