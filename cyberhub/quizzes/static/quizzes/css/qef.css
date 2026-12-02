@@ -51,7 +51,9 @@ a.qef-nav-link:hover { background: var(--ch-surface-2); }
 .qef-status-generating { color: #eab308; }
 .qef-status-ready { color: #22c55e; }
 .qef-status-imported { color: var(--ch-accent); }
-.qef-status-failed { color: #ef4444; cursor: help; }
+.qef-status-failed { color: #ef4444; }
+/* The "Details" list of import problems under a failed status. */
+.qef-problems { margin-top: 0.35rem; font-size: 0.875rem; color: var(--bs-secondary-color); }
 
 /* Create Quiz pop-up */
 .qef-modal { background: var(--ch-surface); border-color: var(--ch-border-strong); }
@@ -68,3 +70,20 @@ a.qef-nav-link:hover { background: var(--ch-surface-2); }
 .qef-tree-row { margin-left: calc(var(--depth) * 1.25rem); }
 .qef-tree-note { margin-left: calc((var(--depth) + 1) * 1.25rem); }
 .qef-folder { font-weight: 600; }
+
+/* Upload Quiz pop-up */
+.qef-upload-row { padding: 0.4rem 0; }
+
+/* Quiz page (Enter) */
+.qef-back-link { display: inline-block; margin-bottom: 1rem; color: var(--ch-text-strong); text-decoration: none; }
+.qef-back-link:hover, .qef-back-link:focus-visible { color: var(--ch-accent); }
+.qef-question-list { padding-left: 1.5rem; max-width: 48rem; }
+.qef-question { margin-bottom: 1.75rem; }
+.qef-question-text { font-weight: 600; margin-bottom: 0.6rem; }
+.qef-choice {
+  padding: 0.45rem 0.8rem;
+  margin-bottom: 0.4rem;
+  border: 1px solid var(--ch-border-strong);
+  border-radius: 0.4rem;
+  background: var(--ch-surface);
+}

@@ -6,19 +6,18 @@ if (createModal && createModal.dataset.openOnLoad === "true") {
   bootstrap.Modal.getOrCreateInstance(createModal).show();
 }
 
-// Disable Create after the first click so a double-click can't send the form twice.
-// (The server also handles that case; this just avoids the confusing error.)
-const createForm = createModal ? createModal.querySelector("form") : null;
-if (createForm) {
-  const submitButton = createForm.querySelector('button[type="submit"]');
-  createForm.addEventListener("submit", () => {
+// Disable a pop-up's submit button (Create, Import) after the first click, so a double-click
+// can't send the form twice. (The server also handles that case; this just avoids the confusing error.)
+document.querySelectorAll("form.qef-modal").forEach((form) => {
+  const submitButton = form.querySelector('button[type="submit"]');
+  form.addEventListener("submit", () => {
     submitButton.disabled = true;
   });
   // Coming back with the browser's Back button can restore the disabled state; turn it on again.
   window.addEventListener("pageshow", () => {
     submitButton.disabled = false;
   });
-}
+});
 
 // Hide table rows whose name doesn't contain the search text. Runs only in the browser.
 const searchInput = document.getElementById("qef-search");

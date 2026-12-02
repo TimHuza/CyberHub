@@ -138,3 +138,72 @@ class CreateQuizRequestTests(TestCase):
             self.create()
         self.assertFalse(QuizRequest.objects.exists())
         self.assertFalse((self.sources / "notes" / STAMP).exists())
+
+
+class ReadyRequestTests(TestCase):
+    """mark_ready_requests and importable_requests: "ready" means Codex's quiz file exists."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user(username="owner", password="test-pass-123")
+        cls.other_user = User.objects.create_user(username="other", password="test-pass-123")
+
+    def setUp(self):
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        self.sources = Path(temp_dir.name).resolve()
+        settings_override = override_settings(CODEX_SOURCES_DIR=str(self.sources))
+        settings_override.enable()
+        self.addCleanup(settings_override.disable)
+
+    def make_request(self, stamp, status=QuizRequest.Status.WAITING, user=None, with_file=True):
+        quiz_request = QuizRequest.objects.create(user=user or self.user, name=f"Quiz {stamp}", stamp=stamp, number_of_questions=10, status=status)
+        if with_file:
+            path = self.sources / "quizzes" / f"{stamp}-quiz.json"
+            path.parent.mkdir(exist_ok=True)
+            path.write_text("{}", encoding="utf-8")
+        return quiz_request
+
+    def status_of(self, quiz_request):
+        quiz_request.refresh_from_db()
+        return quiz_request.status
+
+    def test_marks_waiting_and_generating_requests_with_a_file_as_ready(self):
+        waiting = self.make_request("2026-12-01-1000")
+        generating = self.make_request("2026-12-01-1001", status=QuizRequest.Status.GENERATING)
+        no_file = self.make_request("2026-12-01-1002", with_file=False)
+
+        services.mark_ready_requests(self.user)
+
+        self.assertEqual(self.status_of(waiting), QuizRequest.Status.READY)
+        self.assertEqual(self.status_of(generating), QuizRequest.Status.READY)
+        self.assertEqual(self.status_of(no_file), QuizRequest.Status.WAITING)
+
+    def test_leaves_imported_failed_and_other_users_requests_alone(self):
+        imported = self.make_request("2026-12-01-1000", status=QuizRequest.Status.IMPORTED)
+        failed = self.make_request("2026-12-01-1001", status=QuizRequest.Status.FAILED)
+        theirs = self.make_request("2026-12-01-1002", user=self.other_user)
+
+        services.mark_ready_requests(self.user)
+
+        self.assertEqual(self.status_of(imported), QuizRequest.Status.IMPORTED)
+        self.assertEqual(self.status_of(failed), QuizRequest.Status.FAILED)
+        self.assertEqual(self.status_of(theirs), QuizRequest.Status.WAITING)
+
+    def test_does_nothing_when_sources_dir_is_not_set_up(self):
+        waiting = self.make_request("2026-12-01-1000")
+        with override_settings(CODEX_SOURCES_DIR=""):
+            services.mark_ready_requests(self.user)
+            self.assertEqual(list(services.importable_requests(self.user)), [])
+        self.assertEqual(self.status_of(waiting), QuizRequest.Status.WAITING)
+
+    def test_importable_are_own_ready_or_failed_requests_with_a_file(self):
+        ready = self.make_request("2026-12-01-1000", status=QuizRequest.Status.READY)
+        failed = self.make_request("2026-12-01-1001", status=QuizRequest.Status.FAILED)
+        self.make_request("2026-12-01-1002", status=QuizRequest.Status.READY, with_file=False)
+        self.make_request("2026-12-01-1003", status=QuizRequest.Status.FAILED, with_file=False)
+        self.make_request("2026-12-01-1004", status=QuizRequest.Status.IMPORTED)
+        self.make_request("2026-12-01-1005", status=QuizRequest.Status.WAITING)
+        self.make_request("2026-12-01-1006", status=QuizRequest.Status.READY, user=self.other_user)
+
+        self.assertEqual(set(services.importable_requests(self.user)), {ready, failed})

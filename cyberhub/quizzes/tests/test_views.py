@@ -1,22 +1,29 @@
+import json
+import tempfile
+from pathlib import Path
 from unittest import mock
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.shortcuts import resolve_url
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 # Test setup only: app code reads notes through notes.services, never these models.
 from notes.models import Folder, Note
-from quizzes.models import QuizRequest
+from quizzes.models import Choice, Question, Quiz, QuizRequest
 from quizzes.services import QuizRequestError
+from quizzes.tests.test_quiz_import import mc_question, quiz_data, tf_question
 
 User = get_user_model()
 
 LIST_URL = reverse("quizzes:list")
 CREATE_URL = reverse("quizzes:create")
+UPLOAD_URL = reverse("quizzes:upload")
 
 
+# Empty, so the list page's ready check never looks into the real CODEX_SOURCES_DIR during tests.
+@override_settings(CODEX_SOURCES_DIR="")
 class QuizViewTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -96,3 +103,119 @@ class QuizViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.context["open_create_modal"])
         self.assertContains(response, "CODEX_SOURCES_DIR is empty")
+
+
+class QuizUploadAndDetailViewTests(TestCase):
+    STAMP = "2026-12-01-1000"
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user(username="owner", password="test-pass-123")
+        cls.other_user = User.objects.create_user(username="other", password="test-pass-123")
+
+    def setUp(self):
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        self.sources = Path(temp_dir.name).resolve()
+        settings_override = override_settings(CODEX_SOURCES_DIR=str(self.sources))
+        settings_override.enable()
+        self.addCleanup(settings_override.disable)
+        (self.sources / "quizzes").mkdir()
+        self.quiz_request = QuizRequest.objects.create(user=self.user, name="OSINT basics", stamp=self.STAMP, number_of_questions=8, allow_true_false=True)
+        self.client.force_login(self.user)
+
+    def write_quiz_file(self, data):
+        (self.sources / "quizzes" / f"{self.STAMP}-quiz.json").write_text(json.dumps(data), encoding="utf-8")
+
+    def valid_quiz(self):
+        return quiz_data([mc_question() for _ in range(7)] + [tf_question()])
+
+    def make_quiz(self, user):
+        quiz = Quiz.objects.create(user=user, name="Imported quiz", description="About OSINT.")
+        question = Question.objects.create(quiz=quiz, order=1, question_type="multiple-choice", text="Which tool finds subdomains?", explanation="SECRET EXPLANATION")
+        Choice.objects.create(question=question, order=1, text="theHarvester", is_correct=True)
+        Choice.objects.create(question=question, order=2, text="Nmap")
+        return quiz
+
+    # --- Access rules ---
+
+    def test_upload_and_detail_need_login(self):
+        quiz = self.make_quiz(self.user)
+        self.client.logout()
+        for method, url in [("post", UPLOAD_URL), ("get", reverse("quizzes:detail", args=[quiz.id]))]:
+            with self.subTest(url=url):
+                response = getattr(self.client, method)(url)
+                self.assertEqual(response.status_code, 302)
+                self.assertIn(resolve_url(settings.LOGIN_URL), response["Location"])
+
+    def test_upload_refuses_get(self):
+        self.assertEqual(self.client.get(UPLOAD_URL).status_code, 405)
+
+    # --- Quiz page: ready detection and the Upload button ---
+
+    def test_list_marks_finished_quiz_as_ready_and_offers_it_for_upload(self):
+        self.write_quiz_file(self.valid_quiz())
+        response = self.client.get(LIST_URL)
+        self.quiz_request.refresh_from_db()
+        self.assertEqual(self.quiz_request.status, QuizRequest.Status.READY)
+        self.assertEqual(response.context["upload_requests"], [self.quiz_request])
+        self.assertContains(response, 'id="upload-quiz-modal"')
+        self.assertContains(response, 'name="quiz_request" value="%d"' % self.quiz_request.id)
+
+    def test_upload_button_is_disabled_when_nothing_is_ready(self):
+        response = self.client.get(LIST_URL)
+        self.assertContains(response, "No quizzes are ready yet.")
+        self.assertNotContains(response, 'id="upload-quiz-modal"')
+
+    # --- Upload Quiz ---
+
+    def test_valid_upload_imports_and_shows_enter(self):
+        self.write_quiz_file(self.valid_quiz())
+        self.client.get(LIST_URL)  # marks it ready, like opening the page does
+        response = self.client.post(UPLOAD_URL, {"quiz_request": self.quiz_request.id}, follow=True)
+        self.assertRedirects(response, LIST_URL)
+        self.assertContains(response, "was imported")
+        quiz = Quiz.objects.get()
+        self.assertContains(response, reverse("quizzes:detail", args=[quiz.id]))
+
+    def test_bad_file_shows_error_and_details(self):
+        self.write_quiz_file(quiz_data([mc_question()]))
+        self.client.get(LIST_URL)
+        response = self.client.post(UPLOAD_URL, {"quiz_request": self.quiz_request.id}, follow=True)
+        self.assertContains(response, "the quiz file has problems")
+        self.assertContains(response, "expected 8 questions, found 1")
+        self.assertFalse(Quiz.objects.exists())
+
+    def test_problem_text_from_the_file_is_escaped(self):
+        # error_message can quote the untrusted file (e.g. field names); it must never become HTML.
+        self.quiz_request.status = QuizRequest.Status.FAILED
+        self.quiz_request.error_message = 'Quiz: unknown field(s) "<script>alert(1)</script>".'
+        self.quiz_request.save()
+        response = self.client.get(LIST_URL)
+        self.assertContains(response, "&lt;script&gt;alert(1)&lt;/script&gt;")
+        self.assertNotContains(response, "<script>alert(1)</script>")
+
+    def test_request_that_is_not_ready_is_refused(self):
+        theirs = QuizRequest.objects.create(user=self.other_user, name="Theirs", stamp="2026-12-01-1001", number_of_questions=8, status=QuizRequest.Status.READY)
+        (self.sources / "quizzes" / f"{theirs.stamp}-quiz.json").write_text(json.dumps(self.valid_quiz()), encoding="utf-8")
+        for quiz_request in [self.quiz_request, theirs]:
+            with self.subTest(name=quiz_request.name):
+                response = self.client.post(UPLOAD_URL, {"quiz_request": quiz_request.id}, follow=True)
+                self.assertContains(response, "not ready to import")
+        self.assertFalse(Quiz.objects.exists())
+
+    # --- Enter (quiz page) ---
+
+    def test_detail_shows_questions_and_options_but_not_answers(self):
+        quiz = self.make_quiz(self.user)
+        with self.assertNumQueries(5):  # session, user, quiz, questions, choices
+            response = self.client.get(reverse("quizzes:detail", args=[quiz.id]))
+        self.assertContains(response, "Imported quiz")
+        self.assertContains(response, "Which tool finds subdomains?")
+        self.assertContains(response, "theHarvester")
+        self.assertContains(response, "Nmap")
+        self.assertNotContains(response, "SECRET EXPLANATION")
+
+    def test_detail_of_other_users_quiz_is_404(self):
+        quiz = self.make_quiz(self.other_user)
+        self.assertEqual(self.client.get(reverse("quizzes:detail", args=[quiz.id])).status_code, 404)

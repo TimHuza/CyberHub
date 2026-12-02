@@ -61,7 +61,17 @@ Question rules:
 - If both types are selected, Codex picks the type that fits each fact best. The total always equals `number-of-questions`.
 
 ## 6. Quiz JSON (Codex → CyberHub)
-**Format still to be defined by the owner.** Validation will require: the question count matches the request, only the allowed types appear, 4 options with exactly one correct for multiple choice, a valid true/false answer, no empty text, and length and file-size limits.
+Full format: `docs/codex/QUIZ_FORMAT.md` (copied to `sources/QUIZ_FORMAT.md`).
+- Top level: `description` and `questions`. There is no `name`: CyberHub takes it from the `QuizRequest`.
+- Each question has `type`, `question` and `explanation`.
+  - multiple-choice: `options`, 4 objects of `{"text", "correct"}`, with exactly one correct.
+  - true-or-false: `answer`, a JSON boolean. On import it becomes the 2 choices "True" and "False".
+- Validation is strict:
+  - unknown or missing fields reject the file;
+  - the question count must match the request, and only the allowed types may appear;
+  - no empty text;
+  - length limits: description 300, question 500, option 200, explanation 1000;
+  - the file is at most 100 KB.
 
 ## 7. Security
 - `sources/` is outside the repo, so Codex can't see the code, `db.sqlite3` or `.env`.
@@ -87,7 +97,7 @@ Each step needs the owner's explicit "yes" before any file changes.
 - [ ] **7. Later**: take quiz, results, review wrong answers, PTM events, the rest of the UI.
 
 ## 9. Open questions
-1. The quiz (answer) JSON format: the owner will define it.
+1. ~~The quiz (answer) JSON format~~: decided, see `docs/codex/QUIZ_FORMAT.md`.
 2. When materials are allowed, which `course-materials/<topic>/` folder is used? Probably a dropdown of the sub-folders.
 3. The exact `codex exec` flags (sandbox, approvals, timeout, login) need checking in the current Codex docs.
 

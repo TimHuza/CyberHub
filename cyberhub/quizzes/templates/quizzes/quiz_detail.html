@@ -1,0 +1,30 @@
+{% extends "quizzes/qef_base.html" %}
+
+{% block title %}{{ quiz.name }} · CyberHub{% endblock %}
+
+{% block content %}
+<a class="qef-back-link" href="{% url 'quizzes:list' %}"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Back to quizzes</a>
+
+<header class="mb-4">
+  <h1 class="qef-title text-break">{{ quiz.name }}</h1>
+  {% if quiz.description %}<p class="qef-lead">{{ quiz.description }}</p>{% endif %}
+  {# |length uses the prefetched questions; .count would run one more query. #}
+  <p class="text-body-secondary mb-0">{{ quiz.questions.all|length }} questions</p>
+</header>
+
+{# Correct answers and explanations are left out on purpose, so this page doesn't spoil the quiz. #}
+<ol class="qef-question-list">
+  {% for question in quiz.questions.all %}
+    <li class="qef-question">
+      <p class="qef-question-text text-break">{{ question.text }} <span class="badge text-bg-secondary align-middle">{{ question.get_question_type_display }}</span></p>
+      <ul class="list-unstyled mb-0">
+        {% for choice in question.choices.all %}
+          <li class="qef-choice text-break">{{ choice.text }}</li>
+        {% endfor %}
+      </ul>
+    </li>
+  {% endfor %}
+</ol>
+
+<p class="text-body-secondary">Answering and scoring are coming soon.</p>
+{% endblock %}

@@ -1,8 +1,10 @@
-"""QEF engine: turns the Create Quiz choices into files Codex works on.
+"""QEF engine: turns the Create Quiz choices into files Codex works on, and imports the result.
 
 Writes into CODEX_SOURCES_DIR:
   notes/<stamp>/<id>-<title>.md   the chosen NTT notes
   requests/<stamp>-quiz.json      the request that codex_watch picks up
+Reads from CODEX_SOURCES_DIR:
+  quizzes/<stamp>-quiz.json       the quiz Codex wrote (format: docs/codex/QUIZ_FORMAT.md)
 """
 import json
 import os
@@ -16,15 +18,42 @@ from django.utils.text import slugify
 
 from notes import services as notes_services
 
-from .models import QuizRequest
+from .models import Choice, Question, Quiz, QuizRequest
 
 STAMP_FORMAT = "%Y-%m-%d-%H%M"
 MAX_SLUG_LENGTH = 60
 SAME_MINUTE_MESSAGE = "A quiz request was already created this minute. Please try again in a minute."
 
+# Limits from docs/codex/QUIZ_FORMAT.md; keep the two in sync.
+QUIZ_FILE_MAX_BYTES = 100 * 1024
+DESCRIPTION_MAX_LENGTH = 300
+QUESTION_MAX_LENGTH = 500
+OPTION_MAX_LENGTH = 200
+EXPLANATION_MAX_LENGTH = 1000
+OPTIONS_PER_QUESTION = 4
+MAX_REPORTED_PROBLEMS = 10
+
+QUIZ_FIELDS = {"description", "questions"}
+QUESTION_FIELDS = {
+    "multiple-choice": {"type", "question", "options", "explanation"},
+    "true-or-false": {"type", "question", "answer", "explanation"},
+}
+OPTION_FIELDS = {"text", "correct"}
+
+NOT_READY_MESSAGE = "The quiz file is not ready yet."
+ALREADY_IMPORTED_MESSAGE = "This quiz has already been imported."
+
 
 class QuizRequestError(Exception):
     """A problem the user should see; the message is safe to show them."""
+
+
+class QuizImportError(Exception):
+    """A problem importing a quiz file. The message and `problems` are safe to show the user."""
+
+    def __init__(self, message: str, problems: list[str] | None = None):
+        super().__init__(message)
+        self.problems = problems or []
 
 
 def sources_dir() -> Path:
@@ -74,18 +103,23 @@ def write_json_atomically(path: Path, data: dict) -> None:
     os.replace(tmp, path)
 
 
-def build_request_data(quiz_request: QuizRequest, note_paths: list[str]) -> dict:
-    question_types = []
+def question_types(quiz_request: QuizRequest) -> list[str]:
+    """The question types this request allows, as written in the request and quiz JSON."""
+    types = []
     if quiz_request.allow_multiple_choice:
-        question_types.append("multiple-choice")
+        types.append(Question.QuestionType.MULTIPLE_CHOICE.value)
     if quiz_request.allow_true_false:
-        question_types.append("true-or-false")
+        types.append(Question.QuestionType.TRUE_OR_FALSE.value)
+    return types
+
+
+def build_request_data(quiz_request: QuizRequest, note_paths: list[str]) -> dict:
     return {
         "name": quiz_request.name,
         "notes": note_paths,
         "allow-materials": quiz_request.allow_materials,
         "number-of-questions": quiz_request.number_of_questions,
-        "question-types": question_types,
+        "question-types": question_types(quiz_request),
         "output": f"quizzes/{quiz_request.stamp}-quiz.json",
     }
 
@@ -119,3 +153,213 @@ def create_quiz_request(user, *, name: str, folder_ids, note_ids, number_of_ques
         shutil.rmtree(safe_path("notes", stamp), ignore_errors=True)
         raise QuizRequestError("Could not write the request files to CODEX_SOURCES_DIR.")
     return quiz_request
+
+
+# ---------- Importing a quiz Codex wrote (quiz JSON is untrusted input) ----------
+
+def quiz_file_path(quiz_request: QuizRequest) -> Path:
+    return safe_path("quizzes", f"{quiz_request.stamp}-quiz.json")
+
+
+def _has_quiz_file(quiz_request: QuizRequest) -> bool:
+    try:
+        return quiz_file_path(quiz_request).is_file()
+    except QuizRequestError:
+        # CODEX_SOURCES_DIR isn't set up, so no quiz file can be ready. The page should still load.
+        return False
+
+
+def mark_ready_requests(user) -> None:
+    """Mark the user's waiting/generating requests as ready once Codex has written their quiz file.
+
+    Called on every Quiz page load, so it works without the codex_watch watcher (e.g. quizzes made
+    in a Codex chat). Running it twice changes nothing more: it only moves a status forward.
+    """
+    pending_statuses = [QuizRequest.Status.WAITING, QuizRequest.Status.GENERATING]
+    pending = QuizRequest.objects.filter(user=user, status__in=pending_statuses)
+    ready_ids = [quiz_request.id for quiz_request in pending if _has_quiz_file(quiz_request)]
+    if ready_ids:
+        # Filtering on status again means a request that changed in the meantime is left alone.
+        # update() skips auto_now, so updated_at is set by hand.
+        QuizRequest.objects.filter(id__in=ready_ids, status__in=pending_statuses).update(status=QuizRequest.Status.READY, updated_at=timezone.now())
+
+
+def importable_requests(user):
+    """The user's requests that can be imported now: ready or failed ones whose quiz file exists.
+
+    Failed ones are included so a fixed or regenerated file can be imported without a new request.
+    """
+    candidates = QuizRequest.objects.filter(user=user, status__in=[QuizRequest.Status.READY, QuizRequest.Status.FAILED])
+    return QuizRequest.objects.filter(id__in=[quiz_request.id for quiz_request in candidates if _has_quiz_file(quiz_request)])
+
+
+def read_quiz_file(path: Path):
+    """Read and parse a quiz file. Raises QuizImportError if it is too big, not UTF-8 or not JSON."""
+    try:
+        with path.open("rb") as file:
+            # Read one byte past the limit: then we know it's too big without loading a huge file.
+            raw = file.read(QUIZ_FILE_MAX_BYTES + 1)
+    except OSError:
+        raise QuizImportError("Could not read the quiz file.")
+    if len(raw) > QUIZ_FILE_MAX_BYTES:
+        raise QuizImportError(f"The quiz file is larger than {QUIZ_FILE_MAX_BYTES // 1024} KB.")
+    try:
+        # utf-8-sig also accepts a file that starts with a BOM, which some Windows tools add.
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise QuizImportError("The quiz file is not UTF-8 text.")
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as error:
+        raise QuizImportError(f"The quiz file is not valid JSON (line {error.lineno}, column {error.colno}).")
+
+
+def _field_names(names) -> str:
+    # Field names come from the untrusted file, so shorten them before putting them in a message.
+    return ", ".join(f'"{name[:40]}"' for name in sorted(names)[:5])
+
+
+def _check_fields(problems: list[str], where: str, item: dict, expected: set[str]) -> None:
+    missing = expected - item.keys()
+    unknown = item.keys() - expected
+    if missing:
+        problems.append(f"{where}: missing field(s) {_field_names(missing)}.")
+    if unknown:
+        problems.append(f"{where}: unknown field(s) {_field_names(unknown)}.")
+
+
+def _check_text(problems: list[str], where: str, field: str, value, max_length: int) -> None:
+    if not isinstance(value, str) or not value.strip():
+        problems.append(f'{where}: "{field}" must be non-empty text.')
+    elif len(value.strip()) > max_length:
+        problems.append(f'{where}: "{field}" must be at most {max_length} characters (found {len(value.strip())}).')
+
+
+def _check_options(problems: list[str], where: str, options) -> None:
+    if not isinstance(options, list) or len(options) != OPTIONS_PER_QUESTION:
+        problems.append(f'{where}: "options" must be a list of exactly {OPTIONS_PER_QUESTION} options.')
+        return
+    texts = []
+    correct_count = 0
+    for letter, option in zip("ABCD", options):
+        label = f"{where}, option {letter}"
+        if not isinstance(option, dict):
+            problems.append(f"{label} must be a JSON object.")
+            continue
+        _check_fields(problems, label, option, OPTION_FIELDS)
+        if "text" in option:
+            _check_text(problems, label, "text", option["text"], OPTION_MAX_LENGTH)
+            if isinstance(option["text"], str) and option["text"].strip():
+                texts.append(option["text"].strip().casefold())
+        if "correct" in option:
+            # isinstance(1, bool) is False, so 1/0 and "true" are rejected; only JSON true/false pass.
+            if not isinstance(option["correct"], bool):
+                problems.append(f'{label}: "correct" must be true or false.')
+            elif option["correct"]:
+                correct_count += 1
+    if correct_count != 1:
+        problems.append(f"{where}: exactly one option must be correct (found {correct_count}).")
+    if len(texts) != len(set(texts)):
+        problems.append(f"{where}: two options have the same text.")
+
+
+def _check_question(problems: list[str], where: str, question, allowed_types: list[str]) -> None:
+    if not isinstance(question, dict):
+        problems.append(f"{where} must be a JSON object.")
+        return
+    question_type = question.get("type")
+    if not isinstance(question_type, str) or question_type not in QUESTION_FIELDS:
+        problems.append(f'{where}: "type" must be "multiple-choice" or "true-or-false".')
+        return
+    if question_type not in allowed_types:
+        problems.append(f'{where}: type "{question_type}" was not allowed in this request.')
+    _check_fields(problems, where, question, QUESTION_FIELDS[question_type])
+    if "question" in question:
+        _check_text(problems, where, "question", question["question"], QUESTION_MAX_LENGTH)
+    if "explanation" in question:
+        _check_text(problems, where, "explanation", question["explanation"], EXPLANATION_MAX_LENGTH)
+    if question_type == Question.QuestionType.TRUE_OR_FALSE:
+        if "answer" in question and not isinstance(question["answer"], bool):
+            problems.append(f'{where}: "answer" must be true or false (not text or a number).')
+    elif "options" in question:
+        _check_options(problems, where, question["options"])
+
+
+def validate_quiz_data(data, quiz_request: QuizRequest) -> list[str]:
+    """Check quiz data against QUIZ_FORMAT.md. Returns a list of problems; empty means valid."""
+    if not isinstance(data, dict):
+        return ['The quiz must be a JSON object with "description" and "questions".']
+    problems = []
+    _check_fields(problems, "Quiz", data, QUIZ_FIELDS)
+    if "description" in data:
+        _check_text(problems, "Quiz", "description", data["description"], DESCRIPTION_MAX_LENGTH)
+    if "questions" in data:
+        questions = data["questions"]
+        if not isinstance(questions, list):
+            problems.append('Quiz: "questions" must be a list.')
+        else:
+            if len(questions) != quiz_request.number_of_questions:
+                problems.append(f"Quiz: expected {quiz_request.number_of_questions} questions, found {len(questions)}.")
+            allowed_types = question_types(quiz_request)
+            for number, question in enumerate(questions, start=1):
+                if len(problems) >= MAX_REPORTED_PROBLEMS:
+                    break
+                _check_question(problems, f"Question {number}", question, allowed_types)
+    return problems[:MAX_REPORTED_PROBLEMS]
+
+
+def _build_choices(question: Question, item: dict) -> list[Choice]:
+    if item["type"] == Question.QuestionType.TRUE_OR_FALSE:
+        answers = [("True", item["answer"] is True), ("False", item["answer"] is False)]
+    else:
+        answers = [(option["text"].strip(), option["correct"]) for option in item["options"]]
+    return [Choice(question=question, order=order, text=text, is_correct=correct) for order, (text, correct) in enumerate(answers, start=1)]
+
+
+def _mark_failed(quiz_request: QuizRequest, problems: list[str]) -> None:
+    quiz_request.status = QuizRequest.Status.FAILED
+    quiz_request.error_message = "\n".join(problems)
+    quiz_request.save(update_fields=["status", "error_message", "updated_at"])
+
+
+def import_quiz(user, request_id: int) -> Quiz:
+    """Validate the quiz file of one of the user's requests and save it as a Quiz. Raises QuizImportError."""
+    quiz_request = QuizRequest.objects.filter(user=user, id=request_id).first()
+    if quiz_request is None:
+        raise QuizImportError("Quiz request not found.")
+    if quiz_request.status == QuizRequest.Status.IMPORTED:
+        raise QuizImportError(ALREADY_IMPORTED_MESSAGE)
+
+    try:
+        path = quiz_file_path(quiz_request)
+    except QuizRequestError as error:
+        raise QuizImportError(str(error))
+    if not path.is_file():
+        raise QuizImportError(NOT_READY_MESSAGE)
+
+    # A bad file marks the request as failed, so the quiz list can show why.
+    # It stays importable: once the file is fixed, the user can simply try again.
+    try:
+        data = read_quiz_file(path)
+    except QuizImportError as error:
+        problems = [str(error)]
+    else:
+        problems = validate_quiz_data(data, quiz_request)
+    if problems:
+        _mark_failed(quiz_request, problems)
+        raise QuizImportError("The quiz file has problems.", problems)
+
+    # One transaction: if anything fails halfway, no half-imported quiz is left behind.
+    try:
+        with transaction.atomic():
+            quiz = Quiz.objects.create(user=user, request=quiz_request, name=quiz_request.name, description=data["description"].strip())
+            for order, item in enumerate(data["questions"], start=1):
+                question = Question.objects.create(quiz=quiz, order=order, question_type=item["type"], text=item["question"].strip(), explanation=item["explanation"].strip())
+                Choice.objects.bulk_create(_build_choices(question, item))
+            quiz_request.status = QuizRequest.Status.IMPORTED
+            quiz_request.error_message = ""
+            quiz_request.save(update_fields=["status", "error_message", "updated_at"])
+    except IntegrityError:
+        # Quiz.request is one-to-one: a second import running at the same moment (double-click) lands here.
+        raise QuizImportError(ALREADY_IMPORTED_MESSAGE)
+    return quiz

@@ -1,11 +1,59 @@
+import tempfile
+from pathlib import Path
+
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 # Test setup only: app code reads notes through notes.services, never these models.
 from notes.models import Folder, Note
-from quizzes.forms import CreateQuizForm
+from quizzes.forms import CreateQuizForm, UploadQuizForm
+from quizzes.models import QuizRequest
 
 User = get_user_model()
+
+
+class UploadQuizFormTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user(username="owner", password="test-pass-123")
+        cls.other_user = User.objects.create_user(username="other", password="test-pass-123")
+
+    def setUp(self):
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        self.sources = Path(temp_dir.name).resolve()
+        settings_override = override_settings(CODEX_SOURCES_DIR=str(self.sources))
+        settings_override.enable()
+        self.addCleanup(settings_override.disable)
+        (self.sources / "quizzes").mkdir()
+
+    def make_request(self, stamp, user, status):
+        (self.sources / "quizzes" / f"{stamp}-quiz.json").write_text("{}", encoding="utf-8")
+        return QuizRequest.objects.create(user=user, name="Quiz", stamp=stamp, number_of_questions=10, status=status)
+
+    def test_own_ready_request_is_accepted(self):
+        ready = self.make_request("2026-12-01-1000", self.user, QuizRequest.Status.READY)
+        form = UploadQuizForm({"quiz_request": str(ready.id)}, user=self.user)
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data["quiz_request"], ready)
+
+    def test_other_users_request_is_rejected(self):
+        theirs = self.make_request("2026-12-01-1000", self.other_user, QuizRequest.Status.READY)
+        form = UploadQuizForm({"quiz_request": str(theirs.id)}, user=self.user)
+        self.assertFalse(form.is_valid())
+        self.assertIn("not ready to import", form.errors["quiz_request"][0])
+
+    def test_request_that_is_not_ready_is_rejected(self):
+        waiting = self.make_request("2026-12-01-1000", self.user, QuizRequest.Status.WAITING)
+        imported = self.make_request("2026-12-01-1001", self.user, QuizRequest.Status.IMPORTED)
+        for quiz_request in [waiting, imported]:
+            with self.subTest(status=quiz_request.status):
+                self.assertFalse(UploadQuizForm({"quiz_request": str(quiz_request.id)}, user=self.user).is_valid())
+
+    def test_nothing_chosen_is_rejected(self):
+        form = UploadQuizForm({}, user=self.user)
+        self.assertFalse(form.is_valid())
+        self.assertIn("Choose a quiz to import.", form.errors["quiz_request"])
 
 
 class CreateQuizFormTests(TestCase):

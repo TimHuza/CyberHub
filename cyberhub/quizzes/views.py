@@ -2,12 +2,12 @@ from collections import defaultdict
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_GET, require_POST
 
-from .forms import CreateQuizForm
-from .models import QuizRequest
-from .services import QuizRequestError, create_quiz_request
+from .forms import CreateQuizForm, UploadQuizForm
+from .models import Quiz, QuizRequest
+from .services import QuizImportError, QuizRequestError, create_quiz_request, import_quiz, importable_requests, mark_ready_requests
 
 
 def _notes_tree(form):
@@ -37,8 +37,13 @@ def _notes_tree(form):
 
 def _render_quiz_list(request, form, open_create_modal=False):
     """The Quiz page. open_create_modal re-opens the pop-up so the user sees their errors."""
-    quiz_requests = QuizRequest.objects.filter(user=request.user)
-    context = {"form": form, "notes_tree": _notes_tree(form), "quiz_requests": quiz_requests, "open_create_modal": open_create_modal}
+    # First, so the table and the Upload pop-up already see quizzes Codex finished since the last visit.
+    mark_ready_requests(request.user)
+    # select_related("quiz"): one query for the table, instead of one more per row for the Enter link.
+    quiz_requests = QuizRequest.objects.filter(user=request.user).select_related("quiz")
+    # The same list UploadQuizForm accepts, so the pop-up only offers quizzes that will pass the form.
+    upload_requests = list(importable_requests(request.user))
+    context = {"form": form, "notes_tree": _notes_tree(form), "quiz_requests": quiz_requests, "upload_requests": upload_requests, "open_create_modal": open_create_modal}
     return render(request, "quizzes/quiz_list.html", context)
 
 
@@ -61,7 +66,40 @@ def quiz_create(request):
             # The service's messages are written to be safe to show (see QuizRequestError).
             form.add_error(None, str(error))
         else:
-            messages.success(request, f"Quiz request “{quiz_request.name}” was created.")
+            messages.success(request, f"Quiz “{quiz_request.name}” was created.")
             return redirect("quizzes:list")
     # Not redirecting here on purpose: re-rendering keeps what the user typed and shows the errors.
     return _render_quiz_list(request, form, open_create_modal=True)
+
+
+@login_required
+@require_POST
+def quiz_upload(request):
+    """Handle the Upload Quiz pop-up: import the chosen quiz file, then go back to the list."""
+    form = UploadQuizForm(request.POST, user=request.user)
+    if not form.is_valid():
+        # Happens if the quiz stopped being importable after the page loaded (or the page was edited).
+        messages.error(request, "That quiz is not ready to import. Refresh the page and try again.")
+        return redirect("quizzes:list")
+    quiz_request = form.cleaned_data["quiz_request"]
+    try:
+        quiz = import_quiz(request.user, quiz_request.id)
+    except QuizImportError as error:
+        if error.problems:
+            # The full list is saved on the request and shown under Details in the table.
+            messages.error(request, f"Could not import “{quiz_request.name}”: the quiz file has problems. See Details in the table.")
+        else:
+            messages.error(request, f"Could not import “{quiz_request.name}”: {error}")
+    else:
+        messages.success(request, f"Quiz “{quiz.name}” was imported.")
+    # Always redirect after a POST, so refreshing the page can't import twice.
+    return redirect("quizzes:list")
+
+
+@login_required
+@require_GET
+def quiz_detail(request, pk):
+    """Enter: show an imported quiz's questions and options (answering comes in step 7)."""
+    # prefetch_related loads all questions and all choices in 2 queries, however long the quiz is.
+    quiz = get_object_or_404(Quiz.objects.prefetch_related("questions__choices"), pk=pk, user=request.user)
+    return render(request, "quizzes/quiz_detail.html", {"quiz": quiz})

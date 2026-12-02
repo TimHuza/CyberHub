@@ -2,7 +2,8 @@ from django import forms
 
 from notes import services as notes_services
 
-from .models import MAX_QUESTIONS, MIN_QUESTIONS
+from . import services as quiz_services
+from .models import MAX_QUESTIONS, MIN_QUESTIONS, QuizRequest
 
 DEFAULT_QUESTIONS = 10
 
@@ -42,3 +43,15 @@ class CreateQuizForm(forms.Form):
         if "folder_ids" in cleaned_data and "note_ids" in cleaned_data and not cleaned_data["folder_ids"] and not cleaned_data["note_ids"]:
             self.add_error(None, "Choose at least one folder or note.")
         return cleaned_data
+
+
+class UploadQuizForm(forms.Form):
+    """The Upload Quiz pop-up: pick one of the user's quizzes that is ready to import."""
+
+    quiz_request = forms.ModelChoiceField(queryset=QuizRequest.objects.none(), widget=forms.RadioSelect, empty_label=None, error_messages={"required": "Choose a quiz to import.", "invalid_choice": "That quiz is not ready to import."})
+
+    def __init__(self, *args, user, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Only the user's own importable requests are valid, so an edited page sending another
+        # user's ID (or one that isn't ready) is rejected before import_quiz runs.
+        self.fields["quiz_request"].queryset = quiz_services.importable_requests(user)
