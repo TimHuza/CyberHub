@@ -41,7 +41,7 @@
         </a>
         <a class="ch-nav-link {% if request.resolver_match.app_name == 'notes' %}active{% endif %}" href="{% url 'notes:list' %}"><i class="fa-solid fa-note-sticky"></i> Notes</a>
         {# Disabled until each component exists. #}
-        <a class="ch-nav-link {% if request.resolver_match.app_name == 'quizzes' %}active{% endif %}" href="{% url 'quizzes:list' %}"><i class="fa-solid fa-clipboard-question"></i> Quizzes</a>
+        <a class="ch-nav-link {% if request.resolver_match.app_name == 'quizzes' %}active{% endif %}" href="{% url 'quizzes:home' %}"><i class="fa-solid fa-clipboard-question"></i> Quizzes</a>
         <a class="ch-nav-link {% if request.resolver_match.app_name == 'commands' %}active{% endif %}" href="{% url 'commands:library' %}"><i class="fa-solid fa-terminal"></i> Commands</a>
         <a class="ch-nav-link disabled" aria-disabled="true"><i class="fa-solid fa-robot"></i> AI Mentor</a>
         <a class="ch-nav-link disabled" aria-disabled="true"><i class="fa-solid fa-chart-line"></i> Progress</a>

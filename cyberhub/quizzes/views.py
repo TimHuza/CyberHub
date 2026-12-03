@@ -8,8 +8,8 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from .forms import CreateQuizForm, UploadQuizForm
-from .models import Question, Quiz, QuizRequest
-from .services import QuizImportError, QuizRequestError, count_correct, create_quiz_request, delete_quiz_request, import_quiz, importable_requests, is_correct_choice, mark_ready_requests, toggle_pin
+from .models import Question
+from .services import QuizImportError, QuizRequestError, active_quizzes, active_requests, binned_requests, count_correct, create_quiz_request, delete_quiz_request, import_quiz, importable_requests, is_correct_choice, mark_ready_requests, move_to_bin, record_attempt, restore_from_bin, search_quizzes, toggle_pin
 
 
 def _notes_tree(form):
@@ -43,11 +43,20 @@ def _render_quiz_list(request, form, open_create_modal=False):
     mark_ready_requests(request.user)
     # select_related("quiz"): one query for the table, instead of one more per row for the Enter link.
     # Pinned quizzes first; rows without a quiz yet (NULL) count as not pinned.
-    quiz_requests = QuizRequest.objects.filter(user=request.user).select_related("quiz").order_by(F("quiz__is_pinned").desc(nulls_last=True), "-created_at")
+    quiz_requests = active_requests(request.user).select_related("quiz").order_by(F("quiz__is_pinned").desc(nulls_last=True), "-created_at")
     # The same list UploadQuizForm accepts, so the pop-up only offers quizzes that will pass the form.
     upload_requests = list(importable_requests(request.user))
     context = {"form": form, "notes_tree": _notes_tree(form), "quiz_requests": quiz_requests, "upload_requests": upload_requests, "open_create_modal": open_create_modal}
     return render(request, "quizzes/quiz_list.html", context)
+
+
+@login_required
+@require_GET
+def home(request):
+    """QEF Home: the user's quizzes as cards, filtered by the search box (?q=)."""
+    # Capped so a huge pasted string isn't sent on into the database query.
+    query = request.GET.get("q", "").strip()[:100]
+    return render(request, "quizzes/quiz_home.html", {"quizzes": search_quizzes(request.user, query), "query": query})
 
 
 @login_required
@@ -103,7 +112,7 @@ def quiz_upload(request):
 @require_GET
 def quiz_detail(request, pk):
     """Enter: the start page. Shows what the quiz is about and how many questions of each type, never the questions themselves."""
-    quiz = get_object_or_404(Quiz, pk=pk, user=request.user)
+    quiz = get_object_or_404(active_quizzes(request.user), pk=pk)
     # One GROUP BY query: {"multiple-choice": 7, "true-or-false": 3}. order_by() clears Question's default
     # ordering, which would otherwise be added to the grouping and split the counts.
     counts = dict(quiz.questions.values_list("question_type").annotate(count=Count("id")).order_by())
@@ -124,7 +133,7 @@ def _progress_key(quiz_id: int) -> str:
 @require_POST
 def quiz_start(request, pk):
     """Start (or restart) a quiz from the first question."""
-    quiz = get_object_or_404(Quiz, pk=pk, user=request.user)
+    quiz = get_object_or_404(active_quizzes(request.user), pk=pk)
     request.session[_progress_key(quiz.id)] = {"position": 0, "answers": {}}
     return redirect("quizzes:take", pk=quiz.id)
 
@@ -133,7 +142,7 @@ def quiz_start(request, pk):
 @require_http_methods(["GET", "POST"])
 def quiz_take(request, pk):
     """GET: show the current question (with feedback once answered). POST: answer it with one option."""
-    quiz = get_object_or_404(Quiz, pk=pk, user=request.user)
+    quiz = get_object_or_404(active_quizzes(request.user), pk=pk)
     progress = request.session.get(_progress_key(quiz.id))
     questions = list(quiz.questions.prefetch_related("choices"))
     if progress is None or not questions:
@@ -179,7 +188,7 @@ def quiz_take(request, pk):
 @require_POST
 def quiz_next(request, pk):
     """Move on to the next question. Only an answered question can be left, so none can be skipped."""
-    quiz = get_object_or_404(Quiz, pk=pk, user=request.user)
+    quiz = get_object_or_404(active_quizzes(request.user), pk=pk)
     progress = request.session.get(_progress_key(quiz.id))
     if progress is None:
         return redirect("quizzes:detail", pk=quiz.id)
@@ -188,6 +197,11 @@ def quiz_next(request, pk):
     if position < len(question_ids) and str(question_ids[position]) in progress["answers"]:
         progress["position"] = position + 1
         request.session.modified = True
+        # Leaving the last question finishes the quiz. Position can't move past the end,
+        # so a second click or a refresh never saves the same attempt twice.
+        if progress["position"] == len(question_ids):
+            answers = {int(question_id): choice_id for question_id, choice_id in progress["answers"].items()}
+            record_attempt(request.user, quiz, answers)
     # quiz_take sends the user on to the result after the last question.
     return redirect("quizzes:take", pk=quiz.id)
 
@@ -196,7 +210,7 @@ def quiz_next(request, pk):
 @require_GET
 def quiz_result(request, pk):
     """The score screen at the end of a quiz."""
-    quiz = get_object_or_404(Quiz, pk=pk, user=request.user)
+    quiz = get_object_or_404(active_quizzes(request.user), pk=pk)
     progress = request.session.get(_progress_key(quiz.id))
     if progress is None:
         return redirect("quizzes:detail", pk=quiz.id)
@@ -219,9 +233,39 @@ def quiz_pin(request, pk):
 @login_required
 @require_POST
 def quiz_request_delete(request, pk):
-    """Delete a quiz request, its quiz and its files (after the confirmation pop-up)."""
-    name = delete_quiz_request(request.user, pk)
+    """The Delete button in the Quiz table: moves the row to the Bin (after the confirmation pop-up)."""
+    name = move_to_bin(request.user, pk)
     if name is None:
         raise Http404("Quiz not found.")
-    messages.success(request, f"Quiz “{name}” was deleted.")
+    messages.success(request, f"Quiz “{name}” was moved to the Bin.")
     return redirect("quizzes:list")
+
+
+# ---------- Settings ----------
+
+@login_required
+@require_GET
+def qef_settings(request):
+    """QEF Settings. Its only tab for now is the Bin."""
+    return render(request, "quizzes/qef_settings.html", {"binned_requests": binned_requests(request.user)})
+
+
+@login_required
+@require_POST
+def bin_restore(request, pk):
+    name = restore_from_bin(request.user, pk)
+    if name is None:
+        raise Http404("Quiz not found in the Bin.")
+    messages.success(request, f"Quiz “{name}” was restored.")
+    return redirect("quizzes:settings")
+
+
+@login_required
+@require_POST
+def bin_delete(request, pk):
+    """Delete forever: the row, its quiz, results and files (after the confirmation pop-up)."""
+    name = delete_quiz_request(request.user, pk)
+    if name is None:
+        raise Http404("Quiz not found in the Bin.")
+    messages.success(request, f"Quiz “{name}” was deleted forever.")
+    return redirect("quizzes:settings")

@@ -1,0 +1,77 @@
+{% extends "core/base.html" %}
+{% load static %}
+
+{% block title %}QEF Settings · CyberHub{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'quizzes/css/qef.css' %}?v=7">
+{% endblock %}
+
+{# Same layout as the main Settings page (accounts/settings.html): no sidebar or top bar, tabs on the left. #}
+{% block layout %}
+<div class="d-flex flex-column flex-lg-row min-vh-100">
+  <div class="col-lg-2 p-4">
+    <a class="btn btn-link link-body-emphasis p-0 fs-4 mb-4" href="{% url 'quizzes:home' %}" aria-label="Back to Quiz Exam Forge"><i class="fa-solid fa-arrow-left"></i></a>
+    {# Only one tab for now. More QEF settings tabs can be added to this nav later, each with its own icon. #}
+    <nav aria-label="QEF settings">
+      <a class="ch-nav-link active" href="{% url 'quizzes:settings' %}" aria-current="page"><i class="fa-solid fa-trash-can"></i> Bin</a>
+    </nav>
+  </div>
+
+  <div class="vr d-none d-lg-block"></div>
+
+  <main class="flex-grow-1 p-4">
+    {# A little wider than the main Settings column: each row holds a name and two buttons. #}
+    <div class="mx-auto" style="max-width: 640px;">
+      <h1 class="h3 mb-1">Bin</h1>
+      <p class="text-body-secondary mb-3">Deleted quizzes. Restore them or delete them forever</p>
+
+      {% for message in messages %}
+        <div class="alert alert-{% if message.level_tag == 'error' %}danger{% else %}{{ message.level_tag }}{% endif %} py-2" role="status">{{ message }}</div>
+      {% endfor %}
+
+      {% for quiz_request in binned_requests %}
+        <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 py-2">
+          <div class="text-break">
+            <div class="fw-semibold">{{ quiz_request.name }}</div>
+            <div class="small text-body-secondary">Deleted {{ quiz_request.deleted_at|date:"j M Y" }}</div>
+          </div>
+          <div class="d-flex gap-2 flex-shrink-0">
+            <form method="post" action="{% url 'quizzes:bin_restore' quiz_request.id %}">
+              {% csrf_token %}
+              <button class="btn btn-sm btn-outline-secondary" type="submit" aria-label="Restore {{ quiz_request.name }}">Restore</button>
+            </form>
+            <button class="btn btn-sm btn-danger" type="button" data-bs-toggle="modal" data-bs-target="#delete-quiz-modal" data-delete-url="{% url 'quizzes:bin_delete' quiz_request.id %}" data-quiz-name="{{ quiz_request.name }}" aria-label="Delete {{ quiz_request.name }} forever">Delete forever</button>
+          </div>
+        </div>
+      {% empty %}
+        <p class="text-body-secondary">The Bin is empty.</p>
+      {% endfor %}
+    </div>
+  </main>
+</div>
+
+{# Delete forever confirmation, shared by every row. qef.js fills in the row's URL and name (same as the Quiz tab's pop-up). #}
+<div class="modal fade" id="delete-quiz-modal" tabindex="-1" aria-labelledby="delete-quiz-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content qef-modal" method="post" action="">
+      {% csrf_token %}
+      <div class="modal-header">
+        <h2 class="modal-title h4" id="delete-quiz-title">Delete forever?</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p class="mb-2">Delete “<strong class="text-break" data-quiz-name></strong>” forever?</p>
+        <p class="text-body-secondary mb-0">This removes the quiz, its questions, its results and its files in the Codex folder. It can't be undone.</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-danger">Delete forever</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{# This page has no top bar, so the search scripts are swapped for QEF's own script, as on the main Settings page. #}
+{% block search_scripts %}<script src="{% static 'quizzes/js/qef.js' %}?v=4"></script>{% endblock %}

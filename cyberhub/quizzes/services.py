@@ -15,12 +15,13 @@ from pathlib import Path
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.text import slugify
 
 from notes import services as notes_services
 
-from .models import Choice, Question, Quiz, QuizRequest
+from .models import Choice, Question, Quiz, QuizAttempt, QuizRequest
 
 STAMP_FORMAT = "%Y-%m-%d-%H%M"
 STAMP_PATTERN = re.compile(r"\d{4}-\d{2}-\d{2}-\d{4}")
@@ -172,6 +173,17 @@ def _has_quiz_file(quiz_request: QuizRequest) -> bool:
         return False
 
 
+def active_requests(user):
+    """The user's requests that aren't in the Bin."""
+    return QuizRequest.objects.filter(user=user, deleted_at__isnull=True)
+
+
+def active_quizzes(user):
+    """The user's quizzes whose request isn't in the Bin. A quiz without a request counts as active
+    (Django uses a LEFT JOIN here, so a missing request also gives a NULL deleted_at)."""
+    return Quiz.objects.filter(user=user, request__deleted_at__isnull=True)
+
+
 def mark_ready_requests(user) -> None:
     """Mark the user's waiting/generating requests as ready once Codex has written their quiz file.
 
@@ -179,7 +191,7 @@ def mark_ready_requests(user) -> None:
     in a Codex chat). Running it twice changes nothing more: it only moves a status forward.
     """
     pending_statuses = [QuizRequest.Status.WAITING, QuizRequest.Status.GENERATING]
-    pending = QuizRequest.objects.filter(user=user, status__in=pending_statuses)
+    pending = active_requests(user).filter(status__in=pending_statuses)
     ready_ids = [quiz_request.id for quiz_request in pending if _has_quiz_file(quiz_request)]
     if ready_ids:
         # Filtering on status again means a request that changed in the meantime is left alone.
@@ -192,7 +204,7 @@ def importable_requests(user):
 
     Failed ones are included so a fixed or regenerated file can be imported without a new request.
     """
-    candidates = QuizRequest.objects.filter(user=user, status__in=[QuizRequest.Status.READY, QuizRequest.Status.FAILED])
+    candidates = active_requests(user).filter(status__in=[QuizRequest.Status.READY, QuizRequest.Status.FAILED])
     return QuizRequest.objects.filter(id__in=[quiz_request.id for quiz_request in candidates if _has_quiz_file(quiz_request)])
 
 
@@ -343,7 +355,7 @@ def _mark_failed(quiz_request: QuizRequest, problems: list[str]) -> None:
 
 def import_quiz(user, request_id: int) -> Quiz:
     """Validate the quiz file of one of the user's requests and save it as a Quiz. Raises QuizImportError."""
-    quiz_request = QuizRequest.objects.filter(user=user, id=request_id).first()
+    quiz_request = active_requests(user).filter(id=request_id).first()
     if quiz_request is None:
         raise QuizImportError("Quiz request not found.")
     if quiz_request.status == QuizRequest.Status.IMPORTED:
@@ -391,6 +403,17 @@ def import_quiz(user, request_id: int) -> Quiz:
     return quiz
 
 
+# ---------- Home ----------
+
+def search_quizzes(user, query: str = ""):
+    """The user's quizzes, pinned first (Quiz.Meta.ordering). A query matches the name or description."""
+    quizzes = active_quizzes(user)
+    query = query.strip()
+    if query:
+        quizzes = quizzes.filter(Q(name__icontains=query) | Q(description__icontains=query))
+    return quizzes
+
+
 # ---------- Taking a quiz ----------
 
 def is_correct_choice(question: Question, choice_id: int) -> bool | None:
@@ -409,11 +432,16 @@ def count_correct(quiz: Quiz, answers: dict[int, int]) -> int:
     return sum(1 for question_id, choice_id in answers.items() if correct.get(question_id) == choice_id)
 
 
+def record_attempt(user, quiz: Quiz, answers: dict[int, int]) -> QuizAttempt:
+    """Save the score of a finished quiz (answers: {question id: chosen choice id})."""
+    return QuizAttempt.objects.create(user=user, quiz=quiz, score=count_correct(quiz, answers), total=quiz.questions.count())
+
+
 # ---------- Pin and delete ----------
 
 def toggle_pin(user, quiz_id: int) -> Quiz | None:
     """Pin or unpin one of the user's quizzes. Returns None if it isn't theirs (or doesn't exist)."""
-    quiz = Quiz.objects.filter(user=user, id=quiz_id).first()
+    quiz = active_quizzes(user).filter(id=quiz_id).first()
     if quiz is None:
         return None
     quiz.is_pinned = not quiz.is_pinned
@@ -439,9 +467,37 @@ def _delete_request_files(stamp: str) -> None:
             pass  # e.g. Codex has the file open; a leftover file does no harm.
 
 
+def move_to_bin(user, request_id: int) -> str | None:
+    """Move one of the user's requests (and its quiz) to the Bin. Returns the name, or None if it isn't theirs."""
+    quiz_request = active_requests(user).filter(id=request_id).first()
+    if quiz_request is None:
+        return None
+    quiz_request.deleted_at = timezone.now()
+    quiz_request.save(update_fields=["deleted_at", "updated_at"])
+    return quiz_request.name
+
+
+def binned_requests(user):
+    """The user's requests in the Bin, most recently deleted first."""
+    return QuizRequest.objects.filter(user=user, deleted_at__isnull=False).order_by("-deleted_at")
+
+
+def restore_from_bin(user, request_id: int) -> str | None:
+    """Take one of the user's requests out of the Bin. Returns the name, or None if it isn't theirs or isn't binned."""
+    quiz_request = binned_requests(user).filter(id=request_id).first()
+    if quiz_request is None:
+        return None
+    quiz_request.deleted_at = None
+    quiz_request.save(update_fields=["deleted_at", "updated_at"])
+    return quiz_request.name
+
+
 def delete_quiz_request(user, request_id: int) -> str | None:
-    """Delete one of the user's requests, its quiz and its files. Returns the name, or None if it isn't theirs."""
-    quiz_request = QuizRequest.objects.filter(user=user, id=request_id).first()
+    """Delete forever one of the user's binned requests, its quiz (with results) and its files.
+
+    Returns the name, or None if it isn't theirs or isn't in the Bin: nothing can skip the Bin.
+    """
+    quiz_request = binned_requests(user).filter(id=request_id).first()
     if quiz_request is None:
         return None
     with transaction.atomic():

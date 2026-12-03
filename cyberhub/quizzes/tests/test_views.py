@@ -265,8 +265,9 @@ class QuizUploadAndDetailViewTests(TestCase):
     def test_delete_redirects_with_message(self):
         response = self.client.post(reverse("quizzes:delete", args=[self.quiz_request.id]), follow=True)
         self.assertRedirects(response, LIST_URL)
-        self.assertContains(response, "was deleted")
-        self.assertFalse(QuizRequest.objects.filter(id=self.quiz_request.id).exists())
+        self.assertContains(response, "was moved to the Bin")
+        self.quiz_request.refresh_from_db()
+        self.assertIsNotNone(self.quiz_request.deleted_at)
 
     def test_list_has_delete_button_and_confirmation_popup(self):
         response = self.client.get(LIST_URL)

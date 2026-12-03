@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Choice, Question, Quiz, QuizRequest
+from .models import Choice, Question, Quiz, QuizAttempt, QuizRequest
 
 
 @admin.register(QuizRequest)
@@ -32,3 +32,8 @@ class QuestionAdmin(admin.ModelAdmin):
     list_display = ["__str__", "quiz", "question_type"]
     list_filter = ["question_type"]
     inlines = [ChoiceInline]
+
+
+@admin.register(QuizAttempt)
+class QuizAttemptAdmin(admin.ModelAdmin):
+    list_display = ["quiz", "user", "score", "total", "finished_at"]

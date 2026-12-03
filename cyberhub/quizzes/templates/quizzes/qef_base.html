@@ -4,17 +4,17 @@
 {# Shared QEF layout: its own sidebar, CSS and script. Pages that don't exist yet are greyed out. #}
 
 {% block extra_head %}
-<link rel="stylesheet" href="{% static 'quizzes/css/qef.css' %}?v=6">
+<link rel="stylesheet" href="{% static 'quizzes/css/qef.css' %}?v=7">
 {% endblock %}
 
 {% block sidebar_nav %}
 <nav class="offcanvas-body flex-column p-3" aria-label="Quiz Exam Forge">
   <a class="qef-back" href="{% url 'core:home' %}" aria-label="Back to the CyberHub dashboard" title="Back to dashboard"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i></a>
-  <span class="qef-nav-link disabled" aria-disabled="true">Home</span>
+  <a class="qef-nav-link {% if request.resolver_match.url_name == 'home' %}active{% endif %}" href="{% url 'quizzes:home' %}"{% if request.resolver_match.url_name == 'home' %} aria-current="page"{% endif %}>Home</a>
   <a class="qef-nav-link {% if request.resolver_match.url_name == 'list' %}active{% endif %}" href="{% url 'quizzes:list' %}"{% if request.resolver_match.url_name == 'list' %} aria-current="page"{% endif %}>Quiz</a>
   <span class="qef-nav-link disabled" aria-disabled="true">Progress</span>
   <hr class="qef-nav-divider">
-  <span class="qef-nav-link disabled" aria-disabled="true">Settings</span>
+  <a class="qef-nav-link" href="{% url 'quizzes:settings' %}">Settings</a>
 </nav>
 {% endblock %}
 

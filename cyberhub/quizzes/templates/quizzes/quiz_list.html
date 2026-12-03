@@ -197,16 +197,16 @@
     <form class="modal-content qef-modal" method="post" action="">
       {% csrf_token %}
       <div class="modal-header">
-        <h2 class="modal-title h4" id="delete-quiz-title">Delete quiz?</h2>
+        <h2 class="modal-title h4" id="delete-quiz-title">Move to the Bin?</h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
-        <p class="mb-2">Delete “<strong class="text-break" data-quiz-name></strong>”?</p>
-        <p class="text-body-secondary mb-0">This removes the quiz, its questions and its files in the Codex folder. It can't be undone.</p>
+        <p class="mb-2">Move “<strong class="text-break" data-quiz-name></strong>” to the Bin?</p>
+        <p class="text-body-secondary mb-0">You can restore it from Settings → Bin.</p>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-        <button type="submit" class="btn btn-danger">Delete</button>
+        <button type="submit" class="btn btn-danger">Move to Bin</button>
       </div>
     </form>
   </div>

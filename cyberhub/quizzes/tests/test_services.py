@@ -8,6 +8,7 @@ from unittest import mock
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError
 from django.test import TestCase, override_settings
+from django.utils import timezone
 
 # Test setup only: app code reads notes through notes.services, never these models.
 from notes.models import Folder, Note
@@ -253,6 +254,7 @@ class PinAndDeleteTests(TestCase):
     # --- Delete ---
 
     def test_delete_removes_request_quiz_questions_and_files(self):
+        services.move_to_bin(self.user, self.quiz_request.id)
         self.assertEqual(services.delete_quiz_request(self.user, self.quiz_request.id), "OSINT basics")
         self.assertFalse(QuizRequest.objects.exists())
         self.assertFalse(Quiz.objects.exists())
@@ -263,11 +265,13 @@ class PinAndDeleteTests(TestCase):
     def test_delete_keeps_other_requests_files(self):
         other_stamp = "2026-12-01-1001"
         self.make_request_with_files(other_stamp)
+        services.move_to_bin(self.user, self.quiz_request.id)
         services.delete_quiz_request(self.user, self.quiz_request.id)
         for path in self.files_of(other_stamp):
             self.assertTrue(path.exists(), path)
 
     def test_other_user_cannot_delete(self):
+        services.move_to_bin(self.user, self.quiz_request.id)
         self.assertIsNone(services.delete_quiz_request(self.other_user, self.quiz_request.id))
         self.assertTrue(QuizRequest.objects.filter(id=self.quiz_request.id).exists())
         for path in self.files_of(self.STAMP):
@@ -275,11 +279,12 @@ class PinAndDeleteTests(TestCase):
 
     def test_delete_works_when_files_are_already_gone(self):
         shutil.rmtree(self.sources / "notes")
+        services.move_to_bin(self.user, self.quiz_request.id)
         services.delete_quiz_request(self.user, self.quiz_request.id)
         self.assertFalse(QuizRequest.objects.exists())
 
     def test_odd_stamp_never_removes_the_whole_notes_folder(self):
         # Can't happen with app-made stamps; this proves the safety check if it ever did.
-        odd = QuizRequest.objects.create(user=self.user, name="Odd", stamp="", number_of_questions=10)
+        odd = QuizRequest.objects.create(user=self.user, name="Odd", stamp="", number_of_questions=10, deleted_at=timezone.now())
         services.delete_quiz_request(self.user, odd.id)
         self.assertTrue((self.sources / "notes" / self.STAMP).exists())

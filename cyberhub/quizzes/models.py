@@ -1,7 +1,7 @@
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
-from django.db.models import Q
+from django.db.models import F, Q
 
 MIN_QUESTIONS = 8
 MAX_QUESTIONS = 15
@@ -27,6 +27,8 @@ class QuizRequest(models.Model):
     allow_materials = models.BooleanField(default=False)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.WAITING)
     error_message = models.TextField(blank=True)
+    # Set when the row is moved to the Bin (Settings → Bin); empty means it's in use.
+    deleted_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -102,3 +104,23 @@ class Choice(models.Model):
 
     def __str__(self) -> str:
         return self.text
+
+
+class QuizAttempt(models.Model):
+    """One finished run through a quiz and its score. A quiz can be taken many times."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="quiz_attempts")
+    # CASCADE: "Delete forever" on a quiz removes its attempts too; PTM will keep its own activity record.
+    quiz = models.ForeignKey(Quiz, on_delete=models.CASCADE, related_name="attempts")
+    score = models.PositiveSmallIntegerField()
+    total = models.PositiveSmallIntegerField()
+    finished_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-finished_at"]
+        constraints = [
+            models.CheckConstraint(condition=Q(score__lte=F("total")), name="quiz_attempt_score_not_above_total"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.quiz.name}: {self.score} / {self.total}"
