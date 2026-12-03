@@ -32,4 +32,5 @@ description: Django and Python conventions for CyberHub — project layout, mode
 - Django `TestCase`; tests in `<app>/tests/`. Run with `python manage.py test [app]`.
 - Test: model logic, services (especially cross-component interfaces), views (status, permissions — another user can't see my data), forms.
 - Mock Ollama in tests — never call the real model in the test suite.
+- Never run real Codex in tests either: fake the `codex exec` subprocess call.
 - Run `python manage.py check` and the relevant tests before calling a feature done.

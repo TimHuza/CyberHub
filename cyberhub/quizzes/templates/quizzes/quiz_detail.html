@@ -1,0 +1,26 @@
+{% extends "quizzes/qef_base.html" %}
+
+{% block title %}{{ quiz.name }} · CyberHub{% endblock %}
+
+{# Focus view: no sidebar and no menu button; the top bar (search, account) stays. #}
+{% block sidebar %}{% endblock %}
+{# On large screens the logo normally sits in the sidebar's header box, so the same box is drawn here instead. Small screens already show the top bar's own logo. #}
+{% block sidebar_toggle %}<div class="qef-focus-brand d-none d-lg-flex"><a class="ch-brand" href="{% url 'core:home' %}">CyberHub</a></div>{% endblock %}
+
+{% block content %}
+{# Start page only: questions and options are left out on purpose, so the quiz can't be seen before it starts. #}
+<div class="qef-quiz-page">
+  <a class="qef-back-link" href="{% url 'quizzes:list' %}"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Back to quizzes</a>
+
+  <header class="mb-4">
+    <h1 class="qef-title text-break">{{ quiz.name }}</h1>
+    {% if quiz.description %}<p class="qef-lead text-break">{{ quiz.description }}</p>{% endif %}
+    <p class="text-body-secondary">{{ total }} questions{% if type_counts %} ·{% for label, count in type_counts %} {{ count }} {{ label|lower }}{% if not forloop.last %},{% endif %}{% endfor %}{% endif %}</p>
+    {# POST, because starting resets any progress saved for this quiz. #}
+    <form method="post" action="{% url 'quizzes:start' quiz.id %}">
+      {% csrf_token %}
+      <button class="btn btn-accent" type="submit">Start quiz</button>
+    </form>
+  </header>
+</div>
+{% endblock %}

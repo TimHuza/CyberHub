@@ -23,6 +23,8 @@
   <div class="ch-layout">
 
     {# Sidebar: always visible on large screens, slide-in menu on small ones. #}
+    {# Focused pages (e.g. taking a quiz) replace the "sidebar" and "sidebar_toggle" blocks with nothing. #}
+    {% block sidebar %}
     <aside id="sidebar" class="ch-sidebar offcanvas-lg offcanvas-start" tabindex="-1"
            aria-labelledby="sidebarLabel">
       <div class="ch-sidebar-header">
@@ -39,19 +41,22 @@
         </a>
         <a class="ch-nav-link {% if request.resolver_match.app_name == 'notes' %}active{% endif %}" href="{% url 'notes:list' %}"><i class="fa-solid fa-note-sticky"></i> Notes</a>
         {# Disabled until each component exists. #}
-        <a class="ch-nav-link disabled" aria-disabled="true"><i class="fa-solid fa-clipboard-question"></i> Quizzes</a>
+        <a class="ch-nav-link {% if request.resolver_match.app_name == 'quizzes' %}active{% endif %}" href="{% url 'quizzes:home' %}"><i class="fa-solid fa-clipboard-question"></i> Quizzes</a>
         <a class="ch-nav-link {% if request.resolver_match.app_name == 'commands' %}active{% endif %}" href="{% url 'commands:library' %}"><i class="fa-solid fa-terminal"></i> Commands</a>
         <a class="ch-nav-link disabled" aria-disabled="true"><i class="fa-solid fa-robot"></i> AI Mentor</a>
         <a class="ch-nav-link disabled" aria-disabled="true"><i class="fa-solid fa-chart-line"></i> Progress</a>
       </nav>
       {% endblock %}
     </aside>
+    {% endblock %}
 
     <div class="ch-main">
             <header class="ch-topbar">
+        {% block sidebar_toggle %}
         <button class="btn btn-outline-secondary d-lg-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebar" aria-controls="sidebar" aria-label="Open menu">
           <i class="fa-solid fa-bars"></i>
         </button>
+        {% endblock %}
         <span class="ch-brand d-lg-none">CyberHub</span>
 
         {# Disabled until there is something to search (NTT notes, CLV commands). #}

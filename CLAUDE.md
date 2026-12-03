@@ -14,10 +14,11 @@ Personal Django web app supporting a 1.5-year Cybersecurity + AI education (IT S
 Details, data ownership and integration rules: **`cyberhub-components` skill**. Original requirements: `.claude/prompts/` (read-only source docs — never edit).
 
 ## Stack (preferences, not commitments)
-Python · Django · HTML/CSS/Bootstrap · SQLite (PostgreSQL later) · Ollama `llama3.1:8b` (local only, no cloud AI APIs) · LangChain only if clearly needed · Docker and Git/GitHub later.
+Python · Django · HTML/CSS/Bootstrap · SQLite (PostgreSQL later) · Ollama llama3.1:8b (local, default for AIM) · Codex (ChatGPT Plus) allowed for QEF quiz generation only, on material the owner explicitly exports — no other cloud AI · LangChain only if clearly needed · Docker and Git/GitHub later.
 Never introduce a technology, package or service the owner has not approved.
 
 ## Architecture principles
+- Full architecture: `docs/ARCHITECTURE.md` (shared with Codex).
 - One Django app per component, plus a small `core` app for shared pieces.
 - Components interact only through each other's service functions — never import another app's models to query/write them directly.
 - Each piece of data has one owner component; others reference it, never copy it.

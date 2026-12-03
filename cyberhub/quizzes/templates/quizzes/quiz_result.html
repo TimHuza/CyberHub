@@ -1,0 +1,23 @@
+{% extends "quizzes/qef_base.html" %}
+
+{% block title %}{{ quiz.name }} · Result · CyberHub{% endblock %}
+
+{# Focus view, like the quiz page. #}
+{% block sidebar %}{% endblock %}
+{% block sidebar_toggle %}<div class="qef-focus-brand d-none d-lg-flex"><a class="ch-brand" href="{% url 'core:home' %}">CyberHub</a></div>{% endblock %}
+
+{% block content %}
+<div class="qef-quiz-page text-center">
+  <h1 class="qef-title text-break">{{ quiz.name }}</h1>
+  <p class="text-body-secondary mb-2">Your result</p>
+  <p class="qef-score">{{ score }} / {{ total }}</p>
+
+  <div class="d-flex justify-content-center gap-2">
+    <form method="post" action="{% url 'quizzes:start' quiz.id %}">
+      {% csrf_token %}
+      <button class="btn btn-accent" type="submit">Try again</button>
+    </form>
+    <a class="btn btn-outline-secondary" href="{% url 'quizzes:list' %}">Back to quizzes</a>
+  </div>
+</div>
+{% endblock %}

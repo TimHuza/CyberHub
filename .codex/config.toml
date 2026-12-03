@@ -1,0 +1,8 @@
+# Codex project settings for CyberHub (counterpart of .claude/settings.json).
+# Codex loads this file only after you mark the project as trusted.
+
+# Codex may write only inside this project folder.
+sandbox_mode = "workspace-write"
+
+# Codex asks before doing anything outside the sandbox (network, installs, git push, etc.).
+approval_policy = "on-request"

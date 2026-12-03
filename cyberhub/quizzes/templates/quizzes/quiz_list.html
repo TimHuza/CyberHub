@@ -1,0 +1,214 @@
+{% extends "quizzes/qef_base.html" %}
+
+{% block title %}Quizzes · CyberHub{% endblock %}
+
+{% block content %}
+<header class="mb-4">
+  <h1 class="qef-title">Quizzes</h1>
+  <p class="qef-lead">Turn your notes into practice quizzes. Codex writes them from the notes you choose; you upload and take them here.</p>
+</header>
+
+{% for message in messages %}
+  {# Django calls it "error", Bootstrap calls it "danger"; success, warning and info share the same name. #}
+  <div class="alert alert-{% if message.level_tag == 'error' %}danger{% else %}{{ message.level_tag }}{% endif %} py-2" role="status">{{ message }}</div>
+{% endfor %}
+
+<div class="d-flex flex-wrap align-items-end justify-content-between gap-3 mb-4">
+  <div class="qef-search">
+    <label class="form-label h5" for="qef-search">Search Quiz</label>
+    {# Filters the table below as you type (qef.js); nothing is sent to the server. #}
+    <input class="form-control" id="qef-search" type="search" placeholder="Search" autocomplete="off">
+  </div>
+  <div class="d-flex gap-2">
+    <button class="btn btn-accent" type="button" data-bs-toggle="modal" data-bs-target="#create-quiz-modal">Create Quiz</button>
+    {% if upload_requests %}
+      <button class="btn btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#upload-quiz-modal">Upload Quiz <span class="badge text-bg-success">{{ upload_requests|length }}</span></button>
+    {% else %}
+      {# A disabled button shows no tooltip, so the wrapper carries it. #}
+      <span class="d-inline-block" tabindex="0" title="No quizzes are ready yet."><button class="btn btn-outline-secondary" type="button" disabled>Upload Quiz</button></span>
+    {% endif %}
+  </div>
+</div>
+
+<div class="table-responsive">
+  <table class="table align-middle qef-table">
+    <thead>
+      <tr>
+        <th scope="col">Name</th>
+        <th scope="col" class="text-center">№ Questions</th>
+        <th scope="col">Status</th>
+        <th scope="col" class="text-end">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for quiz_request in quiz_requests %}
+        <tr data-name="{{ quiz_request.name|lower }}">
+          <td class="text-break">{{ quiz_request.name }}</td>
+          <td class="text-center">{{ quiz_request.number_of_questions }}</td>
+          <td>
+            <span class="qef-status qef-status-{{ quiz_request.status }}">{{ quiz_request.get_status_display }}</span>
+            {% if quiz_request.status == "failed" and quiz_request.error_message %}
+              <button class="btn btn-link btn-sm p-0 ms-2 align-baseline" type="button" data-bs-toggle="collapse" data-bs-target="#problems-{{ quiz_request.id }}" aria-expanded="false" aria-controls="problems-{{ quiz_request.id }}">Details</button>
+              {# linebreaksbr escapes the text first, then turns each line (one problem) into its own line. Never |safe. #}
+              <div class="collapse qef-problems" id="problems-{{ quiz_request.id }}">{{ quiz_request.error_message|linebreaksbr }}</div>
+            {% endif %}
+          </td>
+          <td class="text-end text-nowrap">
+            {# .quiz is the reverse of Quiz.request; it is empty until the request is imported. #}
+            {% if quiz_request.quiz %}
+              <a class="btn btn-accent btn-sm" href="{% url 'quizzes:detail' quiz_request.quiz.id %}">Enter</a>
+              <form class="d-inline" method="post" action="{% url 'quizzes:pin' quiz_request.quiz.id %}">
+                {% csrf_token %}
+                {% if quiz_request.quiz.is_pinned %}
+                  <button class="btn btn-sm qef-icon-btn is-pinned" type="submit" title="Unpin" aria-label="Unpin {{ quiz_request.name }}"><i class="fa-solid fa-thumbtack" aria-hidden="true"></i></button>
+                {% else %}
+                  <button class="btn btn-sm qef-icon-btn" type="submit" title="Pin" aria-label="Pin {{ quiz_request.name }}"><i class="fa-solid fa-thumbtack" aria-hidden="true"></i></button>
+                {% endif %}
+              </form>
+            {% endif %}
+            {# Opens the shared confirmation pop-up; qef.js copies the URL and name into it. #}
+            <button class="btn btn-sm qef-icon-btn qef-delete-btn" type="button" data-bs-toggle="modal" data-bs-target="#delete-quiz-modal" data-delete-url="{% url 'quizzes:delete' quiz_request.id %}" data-quiz-name="{{ quiz_request.name }}" title="Delete" aria-label="Delete {{ quiz_request.name }}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="4" class="text-body-secondary">No quizzes yet. Click <strong>Create Quiz</strong> to make your first one.</td></tr>
+      {% endfor %}
+      <tr id="qef-no-match" hidden><td colspan="4" class="text-body-secondary">No quiz matches your search.</td></tr>
+    </tbody>
+  </table>
+</div>
+
+{# Create Quiz pop-up. data-open-on-load re-opens it when the form came back with errors (qef.js). #}
+<div class="modal fade" id="create-quiz-modal" tabindex="-1" aria-labelledby="create-quiz-title" aria-hidden="true" data-open-on-load="{% if open_create_modal %}true{% else %}false{% endif %}">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <form class="modal-content qef-modal" method="post" action="{% url 'quizzes:create' %}" novalidate>
+      {% csrf_token %}
+      <div class="modal-header">
+        <h2 class="modal-title h3" id="create-quiz-title">Create Quiz</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+
+      <div class="modal-body">
+        {% for error in form.non_field_errors %}
+          <div class="alert alert-danger py-2" role="alert">{{ error }}</div>
+        {% endfor %}
+
+        <div class="mb-3">
+          <label class="form-label" for="id_name">Name (Required)</label>
+          <input class="form-control{% if form.name.errors %} is-invalid{% endif %}" id="id_name" type="text" name="name" maxlength="100" required value="{{ form.name.value|default:'' }}">
+          {% for error in form.name.errors %}<div class="invalid-feedback">{{ error }}</div>{% endfor %}
+        </div>
+
+        <fieldset class="mb-3">
+          <legend class="form-label fs-6">Choose Notes</legend>
+          <p class="form-text mt-0">Ticking a folder includes all its notes and sub-folders.</p>
+          <div class="qef-notes-box{% if form.folder_ids.errors or form.note_ids.errors %} is-invalid{% endif %}">
+            {% for row in notes_tree %}
+              <div class="form-check qef-tree-row" style="--depth: {{ row.depth }}">
+                <input class="form-check-input" type="checkbox" name="folder_ids" value="{{ row.folder.id }}" id="folder-{{ row.folder.id }}"{% if row.checked %} checked{% endif %}>
+                <label class="form-check-label qef-folder" for="folder-{{ row.folder.id }}"><i class="fa-solid fa-folder" aria-hidden="true"></i> {{ row.folder.name }}</label>
+              </div>
+              {% for item in row.notes %}
+                <div class="form-check qef-tree-row qef-tree-note" style="--depth: {{ row.depth }}">
+                  <input class="form-check-input" type="checkbox" name="note_ids" value="{{ item.note.id }}" id="note-{{ item.note.id }}"{% if item.checked %} checked{% endif %}>
+                  <label class="form-check-label" for="note-{{ item.note.id }}"><i class="fa-regular fa-file-lines" aria-hidden="true"></i> {{ item.note.title }}</label>
+                </div>
+              {% endfor %}
+            {% empty %}
+              <p class="text-body-secondary mb-0">You have no notes yet. Create some in <a href="{% url 'notes:list' %}">Notes</a> first.</p>
+            {% endfor %}
+          </div>
+          {% for error in form.folder_ids.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+          {% for error in form.note_ids.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+        </fieldset>
+
+        <div class="row g-3">
+          <div class="col-sm-6">
+            <label class="form-label" for="id_number_of_questions">Number of questions (8–15)</label>
+            <input class="form-control{% if form.number_of_questions.errors %} is-invalid{% endif %}" id="id_number_of_questions" type="number" name="number_of_questions" min="8" max="15" required value="{{ form.number_of_questions.value|default:'' }}">
+            {% for error in form.number_of_questions.errors %}<div class="invalid-feedback">{{ error }}</div>{% endfor %}
+          </div>
+
+          <fieldset class="col-sm-6">
+            <legend class="form-label fs-6">Question types</legend>
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" name="allow_multiple_choice" id="id_allow_multiple_choice"{% if form.allow_multiple_choice.value %} checked{% endif %}>
+              <label class="form-check-label" for="id_allow_multiple_choice">Multiple choice</label>
+            </div>
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" name="allow_true_false" id="id_allow_true_false"{% if form.allow_true_false.value %} checked{% endif %}>
+              <label class="form-check-label" for="id_allow_true_false">True or false</label>
+            </div>
+          </fieldset>
+        </div>
+
+        <div class="form-check form-switch mt-3">
+          <input class="form-check-input" type="checkbox" role="switch" name="allow_materials" id="id_allow_materials"{% if form.allow_materials.value %} checked{% endif %}>
+          <label class="form-check-label" for="id_allow_materials">Allow course materials</label>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-accent">Create</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{# Upload Quiz pop-up: only the quizzes UploadQuizForm will accept (services.importable_requests). #}
+{% if upload_requests %}
+<div class="modal fade" id="upload-quiz-modal" tabindex="-1" aria-labelledby="upload-quiz-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable">
+    <form class="modal-content qef-modal" method="post" action="{% url 'quizzes:upload' %}">
+      {% csrf_token %}
+      <div class="modal-header">
+        <h2 class="modal-title h3" id="upload-quiz-title">Upload Quiz</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+
+      <div class="modal-body">
+        <fieldset>
+          <legend class="form-label fs-6">Quizzes Codex has finished</legend>
+          {% for quiz_request in upload_requests %}
+            <div class="form-check qef-upload-row">
+              <input class="form-check-input" type="radio" name="quiz_request" value="{{ quiz_request.id }}" id="upload-{{ quiz_request.id }}" required{% if forloop.first %} checked{% endif %}>
+              <label class="form-check-label" for="upload-{{ quiz_request.id }}">
+                <span class="fw-semibold text-break">{{ quiz_request.name }}</span>
+                <span class="d-block small text-body-secondary">{{ quiz_request.number_of_questions }} questions · {{ quiz_request.created_at|date:"j M Y, H:i" }}{% if quiz_request.status == "failed" %} · failed before, try again{% endif %}</span>
+              </label>
+            </div>
+          {% endfor %}
+        </fieldset>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-accent">Import</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+{# Delete confirmation, shared by every row. The empty action posts back to this page (refused) if qef.js didn't run. #}
+<div class="modal fade" id="delete-quiz-modal" tabindex="-1" aria-labelledby="delete-quiz-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content qef-modal" method="post" action="">
+      {% csrf_token %}
+      <div class="modal-header">
+        <h2 class="modal-title h4" id="delete-quiz-title">Move to the Bin?</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p class="mb-2">Move “<strong class="text-break" data-quiz-name></strong>” to the Bin?</p>
+        <p class="text-body-secondary mb-0">You can restore it from Settings → Bin.</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-danger">Move to Bin</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

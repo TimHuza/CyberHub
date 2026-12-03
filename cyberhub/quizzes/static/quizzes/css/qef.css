@@ -1,0 +1,166 @@
+/* QEF (Quiz Exam Forge) styles. Colours come from the --ch-* variables in
+   core/css/cyberhub.css, so light and dark mode both work automatically. */
+
+/* Sidebar */
+.qef-back {
+  display: inline-flex;
+  margin-bottom: 1.25rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: 0.4rem;
+  color: var(--ch-text-strong);
+  font-size: 1.35rem;
+  text-decoration: none;
+}
+.qef-back:hover, .qef-back:focus-visible { background: var(--ch-surface-2); color: var(--ch-accent); }
+
+.qef-nav-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.35rem 0.6rem;
+  border-radius: 0.4rem;
+  color: var(--ch-text-strong);
+  font-size: 1.2rem;
+  text-decoration: none;
+}
+a.qef-nav-link:hover { background: var(--ch-surface-2); }
+.qef-nav-link.disabled { opacity: 0.45; }
+/* The orange dot marks the page you are on. */
+.qef-nav-link.active::after {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--ch-accent);
+}
+.qef-nav-divider { margin: 0.75rem 0; border-color: var(--ch-border-strong); opacity: 1; }
+
+/* Page header and search */
+.qef-title { font-size: clamp(1.9rem, 4vw, 2.6rem); font-weight: 600; margin-bottom: 0.35rem; }
+.qef-lead { font-size: 1.1rem; color: var(--bs-secondary-color); max-width: 48rem; }
+.qef-search { flex: 1; max-width: 26rem; }
+.qef-search .form-control { border-radius: 1.5rem; padding-left: 1rem; }
+
+/* Quiz table */
+.qef-table { --bs-table-bg: transparent; border-top: 1px solid var(--ch-border-strong); }
+.qef-table td, .qef-table th { border-bottom-color: var(--ch-border-strong); }
+
+/* Status labels: one colour per QuizRequest.Status value. */
+.qef-status { font-weight: 600; }
+.qef-status-waiting { color: var(--bs-secondary-color); }
+.qef-status-generating { color: #eab308; }
+.qef-status-ready { color: #22c55e; }
+.qef-status-imported { color: var(--ch-accent); }
+.qef-status-failed { color: #ef4444; }
+/* Pin and delete icon buttons in the Actions column. */
+.qef-icon-btn { color: var(--bs-secondary-color); border: 0; }
+.qef-icon-btn:hover, .qef-icon-btn:focus-visible { color: var(--ch-accent); }
+.qef-icon-btn.is-pinned { color: var(--ch-accent); }
+.qef-delete-btn:hover, .qef-delete-btn:focus-visible { color: #ef4444; }
+
+/* The "Details" list of import problems under a failed status. */
+.qef-problems { margin-top: 0.35rem; font-size: 0.875rem; color: var(--bs-secondary-color); }
+
+/* Create Quiz pop-up */
+.qef-modal { background: var(--ch-surface); border-color: var(--ch-border-strong); }
+.qef-notes-box {
+  max-height: 16rem;
+  overflow-y: auto;
+  padding: 0.6rem 0.85rem;
+  border: 1px solid var(--ch-border-strong);
+  border-radius: 0.4rem;
+  background: var(--bs-body-bg);
+}
+.qef-notes-box.is-invalid { border-color: var(--bs-form-invalid-border-color); }
+/* --depth is set per row in the template; notes sit one step deeper than their folder. */
+.qef-tree-row { margin-left: calc(var(--depth) * 1.25rem); }
+.qef-tree-note { margin-left: calc((var(--depth) + 1) * 1.25rem); }
+.qef-folder { font-weight: 600; }
+
+/* Upload Quiz pop-up */
+.qef-upload-row { padding: 0.4rem 0; }
+
+/* Focus pages: the sidebar's logo box (.ch-sidebar-header), drawn at the left end of the top bar
+   with the same width, padding and divider line, so the logo sits exactly where it does elsewhere. */
+.qef-focus-brand {
+  align-self: stretch;
+  align-items: center;
+  width: 15rem;
+  flex-shrink: 0;
+  margin-left: -1.5rem; /* cancels the top bar's own left padding */
+  padding: 0 1.5rem;
+  border-right: 1px solid var(--ch-border);
+}
+
+/* Quiz page (Enter): one centred column, since this page has no sidebar. */
+.qef-quiz-page { max-width: 46rem; margin: 0 auto; }
+.qef-back-link { display: inline-block; margin-bottom: 1rem; color: var(--ch-text-strong); text-decoration: none; }
+.qef-back-link:hover, .qef-back-link:focus-visible { color: var(--ch-accent); }
+.qef-question-text { font-weight: 600; margin-bottom: 0.6rem; }
+.qef-choice {
+  padding: 0.45rem 0.8rem;
+  margin-bottom: 0.4rem;
+  border: 1px solid var(--ch-border-strong);
+  border-radius: 0.4rem;
+  background: var(--ch-surface);
+}
+
+/* Taking a quiz. Green and red come from Bootstrap's success/danger colours, which follow light and dark mode. */
+.qef-progress { height: 0.4rem; background: var(--ch-border); }
+.qef-progress .progress-bar { background: var(--ch-accent); }
+.qef-choice-button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.qef-choice-button:hover, .qef-choice-button:focus-visible { border-color: var(--ch-accent); background: var(--ch-accent-soft); }
+.qef-choice-correct { border-color: var(--bs-success); background: var(--bs-success-bg-subtle); color: var(--bs-success-text-emphasis); }
+.qef-choice-wrong { border-color: var(--bs-danger); background: var(--bs-danger-bg-subtle); color: var(--bs-danger-text-emphasis); }
+.qef-feedback {
+  margin: 1rem 0 1.25rem;
+  padding: 0.9rem 1rem;
+  border-left: 4px solid var(--ch-border-strong);
+  border-radius: 0.4rem;
+  background: var(--ch-surface);
+}
+.qef-feedback-correct { border-left-color: var(--bs-success); }
+.qef-feedback-wrong { border-left-color: var(--bs-danger); }
+.qef-score { font-size: 3rem; font-weight: 700; color: var(--ch-text-strong); }
+
+/* Home: quiz cards with an orange outlined Enter button. */
+.qef-card {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  height: 100%;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--ch-border-strong);
+  border-radius: 0.5rem;
+  background: var(--ch-surface);
+}
+/* min-width: 0 lets long text shrink inside the flex row instead of pushing Enter out. */
+.qef-card-body { flex: 1; min-width: 0; }
+.qef-card-title { margin: 0 0 0.2rem; font-size: 1.2rem; font-weight: 600; overflow-wrap: anywhere; }
+/* Long descriptions are cut after two lines so every card stays the same size. */
+.qef-card-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 0;
+  color: var(--bs-secondary-color);
+}
+.btn-outline-accent {
+  --bs-btn-color: var(--ch-accent);
+  --bs-btn-border-color: var(--ch-accent);
+  --bs-btn-hover-color: #fff;
+  --bs-btn-hover-bg: var(--ch-accent);
+  --bs-btn-hover-border-color: var(--ch-accent);
+  --bs-btn-active-color: #fff;
+  --bs-btn-active-bg: var(--ch-accent-hover);
+  --bs-btn-active-border-color: var(--ch-accent-hover);
+  flex-shrink: 0;
+}

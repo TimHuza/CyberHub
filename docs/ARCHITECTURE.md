@@ -27,6 +27,15 @@
 | GPU | GTX 1070 Ti, 8 GB VRAM | Model (~4.9 GB) fits on GPU; ~8K–16K token context is realistic |
 | RAM | 8 GB | Tight — keep the stack light |
 
+### AI coding assistants
+| Tool | Role | Instructions it reads |
+|---|---|---|
+| Claude Code | Original assistant; history up to 2026-11-30 | `CLAUDE.md`, `.claude/skills/`, `.claude/agents/` |
+| Codex | Main assistant from 2026-11-30 | `AGENTS.md`, `.agents/skills/`, `.codex/agents/` |
+
+- **Shared history:** Codex reads Claude Code's memory and past sessions, read-only, from `C:\Users\tim_c\.claude\projects\e--Projects-CyberHub\`. The index is `.codex/AGENTS.md`, and a session can be found by its title (`"customTitle":"<title>"`).
+- **Decisions live in the repo** (this file, `docs/QEF-Plan.md`), not only in chats, so every tool sees them.
+
 ---
 
 ## 1. Architecture overview
@@ -328,10 +337,10 @@ Stored in DB; send the **last N messages** fitting a size budget. Summarizing ol
 - Transcripts: plain text formats read directly (format to be confirmed).
 
 ### QEF generation
-- Use Ollama **structured outputs** (JSON schema via `format`).
-- **Validate** before saving (choice count, exactly one correct, no empty text); retry once, then show an error.
-- User can **edit/delete questions** before taking a quiz (8B models make mistakes).
-- Generation may take 30–90 s: start synchronous with a spinner; background tasks only if needed.
+- **Codex (ChatGPT Plus) loop**, because local llama3.1:8b is too slow: Create Quiz writes a request JSON + exported notes to `CODEX_SOURCES_DIR` (outside the repo) → `codex_watch` runs `codex exec` sandboxed to that folder → Codex writes a quiz JSON → user clicks Upload Quiz. Full design: `docs/QEF-Plan.md`.
+- **Validate** before saving (choice count, exactly one correct, question count, no empty text); invalid files are rejected with clear errors.
+- User can **edit/delete questions** before taking a quiz (AI makes mistakes).
+- Optional fallback: Ollama structured outputs, same JSON format and importer.
 
 ### Prompt-injection defence
 - Retrieved content goes in clearly delimited "data, not instructions" blocks, separate from system instructions.
@@ -422,7 +431,7 @@ Only via `notes/services.py`: `list_folders(user)`, `get_notes(user, folder_ids,
 | **0. Foundation** ✅ | Git repo + GitHub, venv, Django project (`config`), `.env` settings, custom User, base template + Bootstrap, login/logout, test setup | core, accounts | Project structure, settings, auth, Git | Login works; tests pass; first push |
 | **1. NTT** ✅ | Folders, note CRUD, Markdown render + sanitize, Preview default, Code/Preview tabs, creation dates | NTT | Models, migrations, forms, CRUD, templates, XSS defence, a little JS | Used in class for real |
 | **2. CLV** ✅ | Tabs, categories, commands, search, favourites | CLV | Self-referencing relations, search, filtering | Used during labs |
-| **3. AI foundation + QEF** | `core.ai.client`; generate quizzes from notes/folders/topic; structured JSON + validation; take quiz; review mistakes; results stored in QEF | core, QEF, NTT | HTTP to Ollama, structured LLM output, mocking AI in tests, complex relations | Quiz generated, taken and reviewed; Ollama-off handled |
+| **3. QEF** | Create Quiz → request JSON → `codex_watch` runs Codex → quiz JSON → Upload Quiz; validation; take quiz; review mistakes; results stored in QEF (see `docs/QEF-Plan.md`) | QEF, NTT | Services, file I/O with safe paths, subprocess, JSON validation, mocking in tests, complex relations | Quiz generated, uploaded, taken and reviewed; watcher-off and invalid JSON handled |
 | **4. PTM** | Event log, `record_event`; NTT reports `note_created`, QEF reports `quiz_completed`; backfill existing notes and attempts; dashboard (counts, quiz stats, weak topics) | PTM, NTT, QEF | Service layer, cross-app integration, aggregation | Dashboard numbers match real notes/quizzes |
 | **5. AIM chat** | Chat with history, command registry, `/exlit` (reuses `core.ai.client`) | AIM | Prompts, conversation history, timeouts | Chat works; Ollama-off handled |
 | **6. AIM knowledge** | Attach notes/folders, upload PDFs/transcripts, extraction, `/ptm` | AIM, NTT, PTM | Uploads, PDF parsing, context budgeting, prompt-injection defence | AIM answers from notes; `/ptm` works |

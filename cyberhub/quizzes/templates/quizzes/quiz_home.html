@@ -1,0 +1,37 @@
+{% extends "quizzes/qef_base.html" %}
+
+{% block title %}Quiz Exam Forge · CyberHub{% endblock %}
+
+{% block content %}
+<header class="mb-4">
+  <h1 class="qef-title">Quiz Exam Forge</h1>
+  <p class="qef-lead">Practise for your exams with quizzes made from your notes. Pick a quiz below to start.</p>
+</header>
+
+{# A normal GET form: the search reloads the page with ?q=, so it works without JavaScript. #}
+<form class="qef-search mb-4" method="get" action="{% url 'quizzes:home' %}" role="search">
+  <label class="form-label h5" for="qef-home-search">Search Quiz</label>
+  <input class="form-control" id="qef-home-search" type="search" name="q" value="{{ query }}" placeholder="Search" maxlength="100" autocomplete="off">
+</form>
+
+<h2 class="h5 mb-3">Available Quizzes</h2>
+{% if quizzes %}
+  <div class="row g-3">
+    {% for quiz in quizzes %}
+      <div class="col-12 col-md-6 col-xl-4">
+        <div class="qef-card">
+          <div class="qef-card-body">
+            <h3 class="qef-card-title">{% if quiz.is_pinned %}<i class="fa-solid fa-thumbtack ch-accent me-1" aria-hidden="true"></i><span class="visually-hidden">Pinned: </span>{% endif %}{{ quiz.name }}</h3>
+            <p class="qef-card-text">{{ quiz.description|default:"No description" }}</p>
+          </div>
+          <a class="btn btn-sm btn-outline-accent" href="{% url 'quizzes:detail' quiz.id %}" aria-label="Enter {{ quiz.name }}">Enter</a>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+{% elif query %}
+  <p class="text-body-secondary">No quizzes match "{{ query }}".</p>
+{% else %}
+  <p class="text-body-secondary">No quizzes yet. Create one in the <a class="ch-accent" href="{% url 'quizzes:list' %}">Quiz</a> tab.</p>
+{% endif %}
+{% endblock %}
