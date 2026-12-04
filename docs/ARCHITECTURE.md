@@ -30,7 +30,7 @@
 ### AI coding assistants
 | Tool | Role | Instructions it reads |
 |---|---|---|
-| Claude Code | Original assistant; history up to 2026-11-30 | `CLAUDE.md`, `.claude/skills/`, `.claude/agents/` |
+| Claude Code | Original assistant; still used alongside Codex | `CLAUDE.md`, `.claude/skills/`, `.claude/agents/` |
 | Codex | Main assistant from 2026-11-30 | `AGENTS.md`, `.agents/skills/`, `.codex/agents/` |
 
 - **Shared history:** Codex reads Claude Code's memory and past sessions, read-only, from `C:\Users\tim_c\.claude\projects\e--Projects-CyberHub\`. The index is `.codex/AGENTS.md`, and a session can be found by its title (`"customTitle":"<title>"`).
