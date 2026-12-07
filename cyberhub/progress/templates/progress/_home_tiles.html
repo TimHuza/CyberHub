@@ -1,0 +1,9 @@
+{% for stat in tiles %}
+  <div class="ch-panel ch-stat flex-fill">
+    <div class="ch-stat-icon"><i class="fa-solid {{ stat.icon }}"></i></div>
+    <div>
+      <div class="fs-5 fw-bold">{{ stat.value|default_if_none:"—" }}</div>
+      <div class="small text-body-secondary">{{ stat.label }}</div>
+    </div>
+  </div>
+{% endfor %}

@@ -59,6 +59,7 @@ INSTALLED_APPS = [
     "notes",
     "commands",
     "quizzes",
+    "progress",
 ]
 
 MIDDLEWARE = [

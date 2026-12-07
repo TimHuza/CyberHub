@@ -22,18 +22,32 @@ Folder: `C:\Users\tim_c\.claude\projects\e--Projects-CyberHub\memory\`
 Folder: `C:\Users\tim_c\.claude\projects\e--Projects-CyberHub\`
 Each session is `<id>.jsonl`, with one JSON record per line. The conversation is in records with `"type":"user"` and `"type":"assistant"`, in the `message.content` field. The title the owner gave a session is in records like `"customTitle":"<title>"`. If a session was renamed, the last title counts.
 
+Find sessions with PowerShell:
+```powershell
+# newest sessions first
+Get-ChildItem "C:\Users\tim_c\.claude\projects\e--Projects-CyberHub\*.jsonl" | Sort-Object LastWriteTime -Descending | Select-Object -First 10 Name, LastWriteTime
+# find a session by its title
+Select-String -Path "C:\Users\tim_c\.claude\projects\e--Projects-CyberHub\*.jsonl" -Pattern '"customTitle":"Step 7' -List | Select-Object Filename
+```
+
+**Latest work:** PTM (Step 7) is the newest finished component. See session `f153b659-5ad2-4d46-917e-8a69ede2b16a` and the code in `cyberhub/progress/`.
+
 Newest first. "Last active" is the date the file last changed.
 
 | Last active | Owner's title | Session ID | Topic |
 |---|---|---|---|
+| 2026-12-04 | Codex session context update and PTM | e77ee319-07a0-46e4-ac77-a280639c41bd | Updating this file |
+| 2026-12-04 | Step 7 - PTM App | f153b659-5ad2-4d46-917e-8a69ede2b16a | Building PTM: `ActivityEvent` log, `record_event` / `record_event_once`, events `note_created` / `quiz_completed` / `quiz_imported` / `tab_viewed`, backfill commands, dashboard, home widgets, QEF Progress tab |
+| 2026-12-04 | GITHUB PULL REQUESTS: Creating Pull Requests | bf94b3b0-e26a-45ac-a82c-e87c7effe35a | Pull requests |
+| 2026-12-04 | GITHUB TAGS: Create GitHub Tags | ba2311ca-bf8b-4dbc-b4fc-e1e07fc88d0d | Git tags |
+| 2026-12-04 | GITHUB COMMITS: Commiting | 82a83648-9e34-4690-9750-d7f559088faa | Commits |
+| 2026-12-03 | (none) | c5b6c8ce-e29f-49c6-bcc4-a1720b1e8107 | QEF showed "coming soon" on home/search (`url_name` in core views) |
+| 2026-12-02 | temporary - V2 | 222f217c-fa58-43f7-a03e-8ba42dfb2a8b | What prompt to give Codex when it makes a quiz |
 | 2026-12-02 | Step 6 QEF App: 8a - Home & Settings Pages Quiz | e0cbe8de-f4be-42fd-97e1-c13d55a137c3 | QEF Home + Settings pages |
 | 2026-12-02 | Step 6 QEF App: 7a - Quiz | 6de2f46a-c917-4056-9aff-0c00337aa872 | Taking a quiz |
 | 2026-12-02 | Codex quiz generation for CyberHub (fork) | f1369541-c3f0-42ac-b055-0cdf1568b366 | Llama vs Codex for quizzes (fork) |
 | 2026-12-02 | (none) | 2f9be69b-4619-425e-8c9c-39db59faad9e | Codex access to this history; ARCHITECTURE.md moved to docs/ |
-| 2026-12-02 | GITHUB PULL REQUESTS: Creating Pull Requests | bf94b3b0-e26a-45ac-a82c-e87c7effe35a | Pull requests |
 | 2026-12-02 | temporary | 8cf59183-06b2-4cdb-9e84-e0bca094dd1d | venv and packages |
-| 2026-12-02 | GITHUB TAGS: Create GitHub Tags | ba2311ca-bf8b-4dbc-b4fc-e1e07fc88d0d | Git tags |
-| 2026-12-02 | GITHUB COMMITS: Commiting | 82a83648-9e34-4690-9750-d7f559088faa | Commits |
 | 2026-12-01 | Step 6 QEF App: 5a & 5b - Uplaud Quiz | 338844fe-d60d-4557-872d-09e8a9fce055 | Upload Quiz |
 | 2026-12-01 | Step 6 - 4b: the screen | eb5c4eaf-bf43-44e7-a5ec-a1346e58e882 | Create Quiz screen |
 | 2026-11-30 | (none) | 63a67253-fc95-4bfb-8acb-a724783f2883 | Thank-you note |

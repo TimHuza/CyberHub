@@ -1,4 +1,5 @@
 {% extends "core/base.html" %}
+{% load progress_tags %}
 
 {% block title %}Dashboard · CyberHub{% endblock %}
 
@@ -22,35 +23,13 @@
     </div>
 
     <div class="col-lg-4 col-xl-3 d-flex flex-column gap-3">
-      {% for stat in stats %}
-        <div class="ch-panel ch-stat flex-fill">
-          <div class="ch-stat-icon"><i class="fa-solid {{ stat.icon }}"></i></div>
-          <div>
-            <div class="fs-5 fw-bold">{{ stat.value|default_if_none:"—" }}</div>
-            <div class="small text-body-secondary">{{ stat.label }}</div>
-          </div>
-        </div>
-      {% endfor %}
+      {% ptm_home_tiles %}
     </div>
   </div>
 
   {# ---- Row 2: progress rings ---- #}
   <div class="row g-4 mb-5">
-    {% for ring in progress %}
-      <div class="col-md-4">
-        <div class="ch-panel d-flex align-items-center gap-4 p-4 h-100">
-          <div class="ch-ring" style="--value: {{ ring.percent|default_if_none:0 }}">
-            <span>{% if ring.percent is None %}—{% else %}{{ ring.percent }}%{% endif %}</span>
-          </div>
-          <div>
-            <div class="fs-5 fw-semibold">{{ ring.label }}</div>
-            {% if ring.percent is None %}
-              <div class="small text-body-secondary">Tracked by PTM · coming soon</div>
-            {% endif %}
-          </div>
-        </div>
-      </div>
-    {% endfor %}
+    {% ptm_home_rings %}
   </div>
 
   {# ---- Row 3: component cards ---- #}

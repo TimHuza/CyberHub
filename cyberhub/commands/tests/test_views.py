@@ -3,6 +3,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from commands.models import Category, Command, Tab
+from progress import services as progress_services
 
 User = get_user_model()
 
@@ -85,6 +86,14 @@ class TabPageTests(CommandViewTestCase):
     def test_unknown_tab_returns_404(self):
         response = self.client.get(reverse("commands:tab_detail", args=[99999]))
         self.assertEqual(response.status_code, 404)
+
+    def test_opening_tab_is_reported_to_ptm(self):
+        self.client.get(reverse("commands:tab_detail", args=[self.git.pk]))
+        self.assertEqual(progress_services.get_most_viewed_tab(self.user), {"name": "Git", "visits": 1, "percent": 100})
+
+    def test_unknown_tab_is_not_reported_to_ptm(self):
+        self.client.get(reverse("commands:tab_detail", args=[99999]))
+        self.assertIsNone(progress_services.get_most_viewed_tab(self.user))
 
     def test_markdown_in_examples_is_sanitized(self):
         category = Category.objects.create(tab=self.git, name="Unsafe")

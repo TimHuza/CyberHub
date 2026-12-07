@@ -1,0 +1,13 @@
+{% for ring in rings %}
+  <div class="col-md-4">
+    <div class="ch-panel d-flex align-items-center gap-4 p-4 h-100">
+      <div class="ch-ring" style="--value: {{ ring.percent|default_if_none:0 }}">
+        <span>{% if ring.percent is None %}—{% else %}{{ ring.percent }}%{% endif %}</span>
+      </div>
+      <div>
+        <div class="fs-5 fw-semibold">{{ ring.label }}</div>
+        <div class="small text-body-secondary">{{ ring.caption }}</div>
+      </div>
+    </div>
+  </div>
+{% endfor %}

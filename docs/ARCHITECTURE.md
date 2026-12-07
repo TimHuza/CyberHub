@@ -59,7 +59,7 @@ flowchart LR
 
     D --> DB[(SQLite<br/>later PostgreSQL)]
     D --> MEDIA[/media folder<br/>uploaded PDFs, images/]
-    CORE -->|HTTP localhost:11434| OLL[Ollama<br/>llama3.1:8b]
+    CORE -->|HTTP localhost:11434| OLL[Ollama<br/>AIM default: qwen3.5:4b]
 ```
 
 ---
@@ -96,7 +96,7 @@ notes = notes_services.get_notes(user, folder_ids=[3])
 
 **Loose-coupling rules**
 1. **Read services return plain data, not model objects** (e.g. a `NoteData` dataclass). Callers cannot accidentally `save()` — "read-only" is enforced by code.
-2. **Dependencies point one way:** PTM depends on nothing; NTT and QEF call PTM; QEF and AIM call NTT; AIM calls PTM only inside `/ptm`. Nothing calls AIM. No circular imports.
+2. **Dependencies point one way.** PTM has no component dependencies. NTT and QEF call PTM. QEF and AIM call NTT. AIM reads CLV only through `/cmd` and reads PTM only through `/ptm` and `/dstrk`. No component calls AIM.
 
 ```mermaid
 flowchart LR
@@ -104,8 +104,8 @@ flowchart LR
     QEF -->|record_event| PTM
     QEF -->|get_notes / list_folders| NTT
     AIM -->|get_notes / list_folders| NTT
-    AIM -.->|only inside /ptm handler| PTM
-    CLV
+    AIM -.->|/ptm or /dstrk| PTM
+    AIM -.->|/cmd| CLV
     QEF & AIM --> CORE_AI[core.ai]
 ```
 
@@ -121,7 +121,7 @@ flowchart LR
 | Vanilla JavaScript (minimal) | ✅ Necessary | Only for the Preview tab and chat box. No React/Vue |
 | SQLite | ✅ Initially | Zero setup, ideal for one user |
 | PostgreSQL | ⏳ Later | When deploying, using Docker, or needing `pgvector`. ORM-only code makes switching mostly a settings change |
-| Ollama + llama3.1:8b | ✅ Keep | Installed, fits GPU. Expect responses in seconds to tens of seconds |
+| Ollama + `qwen3.5:4b` | ✅ AIM default | Local chat with thinking disabled for everyday use |
 | LangChain | ❌ Not now | Our pipeline is ~100–150 lines of plain Python. Useful later for complex chains/agents or as a learning exercise |
 | Docker | ⏳ Later | With PostgreSQL/deployment. Needs WSL2 on Windows 10 Home. Ollama stays on the host for GPU access |
 | Git + GitHub | ✅ Day 1 | Project is not yet a Git repository — first step |
@@ -273,7 +273,8 @@ erDiagram
 | NTT → AIM | Same NTT read services, when notes/folders are attached | No |
 | NTT → PTM | `progress.services.record_event(user, "note_created", source="ntt", data={...})` after save | Event only |
 | QEF → PTM | `record_event(user, "quiz_completed", source="qef", data={total, correct, incorrect, topic, quiz_id})` | Event only |
-| PTM → AIM | Inside `/ptm` handler only: `progress.services.get_summary(user)`, `get_weak_topics(user)` | No |
+| CLV → AIM | `/cmd [category]` reads the user's CLV commands for the requested category through a CLV read service | No |
+| PTM → AIM | `/ptm` reads `progress.services.get_summary(user)` or `get_weak_topics(user)` as needed. `/dstrk` reads `progress.services.get_day_streak(user)`. | No |
 
 **Entry into PTM:** direct `record_event()` calls (recommended — visible, easy to trace and test) vs. Django signals (looser coupling, hidden flow). Because everything goes through one function, switching later only touches callers.
 
@@ -284,6 +285,8 @@ erDiagram
 ### Django ↔ Ollama
 Ollama is a local HTTP server (`http://127.0.0.1:11434`). All access goes through **`core/ai/client.py`** with ~3 functions: `chat(messages, …)`, `generate_json(messages, schema)`, later `embed(text)`.
 - Model, host, timeout and context size configured in one place (settings / `.env`).
+- AIM uses `qwen3.5:4b` by default and sets `think: false` for everyday chat to limit response latency.
+- AIM starts with one configurable chat model. `gemma3:4b` is available locally for future task-specific evaluation.
 - Tests replace this module with a fake — the test suite never calls the real model.
 - Ollama offline → one clear "AI is offline — start Ollama" message.
 
@@ -299,7 +302,7 @@ sequenceDiagram
     participant AI as core.ai.client → Ollama
     U->>V: "/ptm what should I revise?" (+ selected folder)
     V->>R: parse first word of the user's own text
-    R->>P: get_summary(user), get_weak_topics(user)   (ONLY /ptm)
+    R->>P: get_summary(user), get_weak_topics(user) for /ptm
     V->>N: get_notes(user, folder_ids=[…])  (if sources selected)
     V->>AI: system rules + delimited context + last N messages + question
     AI-->>V: answer
@@ -307,8 +310,22 @@ sequenceDiagram
     V-->>U: answer
 ```
 
-### Secret commands (`/exlit`, `/ptm`, future)
-- **Registry:** `{"exlit": ExlitCommand, "ptm": PtmCommand}` — each handler adjusts the prompt and/or adds context.
+### Secret commands
+
+| You type | What AIM does |
+|---|---|
+| `/ptm` | Shows a brief progress summary. You can add a question about your progress after the command. |
+| `/cmd [category]` | Lists the commands from the requested CLV category. |
+| `/help` | Lists the registered AIM command names only. |
+| `/exlit` | Explains the last AIM answer as if you were 12, using plain language and simple examples. You can add a topic after the command. |
+| `/cmpra [A] vs [B]` | Compares two items in a table. For example, `/cmpra TCP vs UDP`. |
+| `/tldr [text]` | Summarizes the pasted text in 3–5 bullet points. |
+| `/dstrk` | Shows your current daily study streak from PTM. |
+| `/feynman` | Reviews the explanation you just gave and points out mistakes and gaps. You can also include your explanation after the command. |
+| `/simpler` | Rewrites the last AIM answer in simpler language. |
+
+- **Registry.** Each handler can return a direct reply or prepare a prompt and context for the local model. `/help` reads its list from the registry. `/cmd` and `/dstrk` return their service results directly.
+- **Arguments.** A command can run on its own when its handler has a default. If required text or prior context is missing, AIM asks for the specific input it needs.
 - Recognized **only at the start of the user's own typed message** — never in notes, PDFs or AI output.
 - New command = one handler + one registry line; the chat view never changes.
 - Unknown `/xyz` → friendly "unknown command" (no AI call).
@@ -318,8 +335,8 @@ sequenceDiagram
 Stored in DB; send the **last N messages** fitting a size budget. Summarizing older history is a later option.
 
 ### Context size
-- Ollama's default context window is far below llama3.1's 128K maximum; larger context costs GPU memory.
-- On 8 GB VRAM: model ~4.9 GB + ~0.13 GB per 1K tokens → **8K–16K tokens** is realistic (≈ 20–25 pages at 8K). `num_ctx` set explicitly in one setting.
+- Set `num_ctx` explicitly. The context budget needs to cover the system instructions, selected notes or files, recent chat history and the response.
+- Choose the context size by testing `qwen3.5:4b` with representative study material on the 8 GB GPU. Larger context sizes use more memory. Check GPU placement with `ollama ps` and measure response latency before raising the budget.
 
 ### Retrieval stages
 | Stage | Method | When |

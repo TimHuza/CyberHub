@@ -1,0 +1,74 @@
+{% extends "quizzes/qef_base.html" %}
+
+{% block title %}Quiz Progress · CyberHub{% endblock %}
+
+{% block content %}
+<header class="mb-4">
+  <h1 class="qef-title">Progress</h1>
+  <p class="qef-lead">How your quizzes are going. Every finished quiz counts, retakes included.</p>
+</header>
+
+{# ---- Totals ---- #}
+<div class="row row-cols-2 row-cols-md-4 g-3 mb-5">
+  {% for label, value, icon in tiles %}
+    <div class="col">
+      <div class="ch-panel ch-stat h-100">
+        <div class="ch-stat-icon"><i class="fa-solid {{ icon }}" aria-hidden="true"></i></div>
+        <div>
+          <div class="fs-5 fw-bold">{{ value|default_if_none:"—" }}</div>
+          <div class="small text-body-secondary">{{ label }}</div>
+        </div>
+      </div>
+    </div>
+  {% endfor %}
+</div>
+
+<div class="row g-4">
+  {# ---- Weak topics ---- #}
+  <section class="col-lg-5">
+    <h2 class="h5 mb-3">Needs more study <span class="small text-body-secondary">(under {{ weak_below }}%)</span></h2>
+    {% if weak_topics %}
+      <table class="table qef-table">
+        <tbody>
+          {% for topic in weak_topics %}
+            <tr>
+              <td>{{ topic.topic|default:"Untitled" }}</td>
+              <td class="text-end text-body-secondary">{{ topic.percent }}% · {{ topic.attempts }} tr{{ topic.attempts|pluralize:"y,ies" }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% elif history %}
+      <p class="text-body-secondary">No weak topics: every topic averages {{ weak_below }}% or more.</p>
+    {% else %}
+      <p class="text-body-secondary">Finish a quiz to see which topics need more study.</p>
+    {% endif %}
+  </section>
+
+  {# ---- Recent quiz results ---- #}
+  <section class="col-lg-7">
+    <h2 class="h5 mb-3">Recent quiz results</h2>
+    {% if history %}
+      <div class="table-responsive">
+        <table class="table align-middle qef-table">
+          <thead>
+            <tr><th scope="col">Date</th><th scope="col">Quiz</th><th scope="col">Score</th><th scope="col">%</th></tr>
+          </thead>
+          <tbody>
+            {% for result in history %}
+              <tr>
+                <td>{{ result.occurred_at|date:"j M Y" }}</td>
+                <td>{{ result.topic|default:"Untitled" }}</td>
+                <td>{{ result.correct }}/{{ result.total }}</td>
+                <td>{{ result.percent|default_if_none:"—" }}{% if result.percent is not None %}%{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="text-body-secondary">No quiz results yet. Pick a quiz on the <a class="ch-accent" href="{% url 'quizzes:home' %}">Home</a> tab to start.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

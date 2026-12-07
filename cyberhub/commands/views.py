@@ -3,6 +3,7 @@ from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 
 from core.markdown import render_markdown
+from progress import services as progress_services
 
 from .models import Command, Tab
 
@@ -38,6 +39,8 @@ def library(request):
 def tab_detail(request, pk):
     """One tab with its categories and their commands."""
     tab = get_object_or_404(Tab, pk=pk)
+    # Feeds PTM's "most visited tab". The name is kept so the stat still reads well if the tab is renamed or removed.
+    progress_services.record_event(request.user, "tab_viewed", "clv", data={"tab_id": tab.pk, "tab_name": tab.name})
     # prefetch_related loads all commands in one extra query, not one query per category.
     categories = list(tab.categories.prefetch_related("commands"))
 

@@ -4,6 +4,7 @@ from django.test import Client, TestCase
 from django.urls import reverse
 
 from notes.models import Folder, Note
+from progress import services as progress_services
 
 User = get_user_model()
 
@@ -48,6 +49,14 @@ class NoteCreateTests(NoteTestCase):
         response = self.client.post(url, {"title": "   ", "content": "Text"})
         self.assertEqual(response.status_code, 200)
         self.assertFalse(Note.objects.exists())
+
+    def test_creating_note_is_reported_to_ptm(self):
+        self.client.post(reverse("notes:note_create", args=[self.folder.pk]), {"title": "Subnetting", "content": ""})
+        self.assertEqual(progress_services.get_summary(self.user)["notes_created"], 1)
+
+    def test_invalid_note_is_not_reported_to_ptm(self):
+        self.client.post(reverse("notes:note_create", args=[self.folder.pk]), {"title": "   ", "content": ""})
+        self.assertEqual(progress_services.get_summary(self.user)["notes_created"], 0)
 
     def test_duplicate_title_in_same_folder_is_rejected(self):
         self.make_note()

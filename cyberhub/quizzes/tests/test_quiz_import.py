@@ -7,6 +7,7 @@ from django.contrib.auth import get_user_model
 from django.db import DatabaseError, IntegrityError
 from django.test import SimpleTestCase, TestCase, override_settings
 
+from progress import services as progress_services
 from quizzes.models import Choice, Question, Quiz, QuizRequest
 from quizzes.services import ALREADY_IMPORTED_MESSAGE, MAX_REPORTED_PROBLEMS, NOT_READY_MESSAGE, QUIZ_FILE_MAX_BYTES, QuizImportError, import_quiz, validate_quiz_data
 
@@ -183,6 +184,13 @@ class ImportQuizTests(TestCase):
         self.assertFalse(Quiz.objects.exists())
         self.assertFalse(Question.objects.exists())
         self.assertFalse(Choice.objects.exists())
+        self.assertEqual(progress_services.get_summary(self.user)["quizzes_imported"], 0)
+
+    def test_import_is_reported_to_ptm(self):
+        self.write_quiz_file(self.valid_data)
+        import_quiz(self.user, self.quiz_request.id)
+        summary = progress_services.get_summary(self.user)
+        self.assertEqual((summary["quizzes_imported"], summary["quiz_questions"]), (1, 8))
 
     def test_imports_quiz_questions_and_choices(self):
         self.write_quiz_file(self.valid_data)

@@ -7,6 +7,8 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
+from progress import services as progress_services
+
 from .forms import CreateQuizForm, UploadQuizForm
 from .models import Question
 from .services import QuizImportError, QuizRequestError, active_quizzes, active_requests, binned_requests, count_correct, create_quiz_request, delete_quiz_request, import_quiz, importable_requests, is_correct_choice, mark_ready_requests, move_to_bin, record_attempt, restore_from_bin, search_quizzes, toggle_pin
@@ -242,6 +244,36 @@ def quiz_request_delete(request, pk):
 
 
 # ---------- Settings ----------
+
+RECENT_RESULTS = 10
+
+
+@login_required
+@require_GET
+def quiz_progress(request):
+    """QEF Progress tab: the quiz part of PTM's stats. PTM owns and computes them; QEF only shows them."""
+    summary = progress_services.get_summary(request.user)
+    accuracy = summary["accuracy_percent"]
+    average = progress_services.get_quiz_average(request.user)
+    # (label, value, icon) for each tile, in display order. None shows as "—" (no data yet).
+    tiles = [
+        ("Quizzes", summary["quizzes_imported"], "fa-clipboard-question"),
+        ("Questions in quizzes", summary["quiz_questions"], "fa-list-ol"),
+        ("Quizzes completed", summary["quizzes_completed"], "fa-flag-checkered"),
+        ("Questions answered", summary["questions_answered"], "fa-circle-question"),
+        ("Right answers", summary["correct_answers"], "fa-check"),
+        ("Wrong answers", summary["incorrect_answers"], "fa-xmark"),
+        ("Accuracy", None if accuracy is None else f"{accuracy}%", "fa-bullseye"),
+        ("Quiz average", None if average is None else f"{average}%", "fa-chart-simple"),
+    ]
+    context = {
+        "tiles": tiles,
+        "weak_topics": progress_services.get_weak_topics(request.user),
+        "weak_below": progress_services.WEAK_TOPIC_PERCENT,
+        "history": progress_services.get_quiz_history(request.user, limit=RECENT_RESULTS),
+    }
+    return render(request, "quizzes/quiz_progress.html", context)
+
 
 @login_required
 @require_GET

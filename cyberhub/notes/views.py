@@ -1,5 +1,6 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db import transaction
 from django.db.models import RestrictedError
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -7,6 +8,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from core.markdown import render_markdown
+from progress import services as progress_services
 
 from . import history
 from .forms import FolderForm, NoteForm
@@ -138,7 +140,10 @@ def note_create(request, folder_id):
             note = form.save(commit=False)
             note.user = request.user
             note.folder = folder
-            note.save()
+            # Both saved or neither: a note without its event would be missing from your stats.
+            with transaction.atomic():
+                note.save()
+                progress_services.record_event(request.user, "note_created", "ntt", data={"note_id": note.pk, "folder_id": folder.pk})
             messages.success(request, "Note created.")
             return redirect("notes:note_detail", pk=note.pk)
     else:

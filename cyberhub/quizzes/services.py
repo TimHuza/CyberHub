@@ -20,6 +20,7 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 from notes import services as notes_services
+from progress import services as progress_services
 
 from .models import Choice, Question, Quiz, QuizAttempt, QuizRequest
 
@@ -394,6 +395,7 @@ def import_quiz(user, request_id: int) -> Quiz:
             quiz_request.status = QuizRequest.Status.IMPORTED
             quiz_request.error_message = ""
             quiz_request.save(update_fields=["status", "error_message", "updated_at"])
+            progress_services.record_event(user, "quiz_imported", "qef", data={"quiz_id": quiz.id, "topic": quiz.name, "questions": len(data["questions"])})
     except IntegrityError:
         # Quiz.request is one-to-one: a second import running at the same moment (double-click) lands here.
         # Any other integrity error is a real bug, so it is raised as-is instead of being hidden.
@@ -433,8 +435,14 @@ def count_correct(quiz: Quiz, answers: dict[int, int]) -> int:
 
 
 def record_attempt(user, quiz: Quiz, answers: dict[int, int]) -> QuizAttempt:
-    """Save the score of a finished quiz (answers: {question id: chosen choice id})."""
-    return QuizAttempt.objects.create(user=user, quiz=quiz, score=count_correct(quiz, answers), total=quiz.questions.count())
+    """Save the score of a finished quiz (answers: {question id: chosen choice id}) and report it to PTM."""
+    with transaction.atomic():
+        attempt = QuizAttempt.objects.create(user=user, quiz=quiz, score=count_correct(quiz, answers), total=quiz.questions.count())
+        progress_services.record_event(
+            user, "quiz_completed", "qef",
+            data={"attempt_id": attempt.id, "quiz_id": quiz.id, "topic": quiz.name, "total": attempt.total, "correct": attempt.score, "incorrect": attempt.total - attempt.score},
+        )
+    return attempt
 
 
 # ---------- Pin and delete ----------

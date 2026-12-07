@@ -3,6 +3,7 @@ from django.db import IntegrityError
 from django.test import TestCase
 from django.urls import reverse
 
+from progress import services as progress_services
 from quizzes.models import QuizAttempt
 from quizzes.services import record_attempt
 
@@ -25,6 +26,18 @@ class RecordAttemptServiceTests(TestCase):
         first = quiz.questions.get(order=1)
         attempt = record_attempt(user, quiz, {first.id: choice(quiz, 1, "theHarvester").id})
         self.assertEqual((attempt.user, attempt.quiz, attempt.score, attempt.total), (user, quiz, 1, 2))
+
+    def test_attempt_is_reported_to_ptm(self):
+        user = User.objects.create_user(username="owner", password="test-pass-123")
+        quiz = make_quiz(user)
+        first = quiz.questions.get(order=1)
+        record_attempt(user, quiz, {first.id: choice(quiz, 1, "theHarvester").id})
+
+        history = progress_services.get_quiz_history(user)
+
+        self.assertEqual(len(history), 1)
+        entry = history[0]
+        self.assertEqual((entry["quiz_id"], entry["topic"], entry["total"], entry["correct"], entry["incorrect"]), (quiz.id, quiz.name, 2, 1, 1))
 
 
 class SaveAttemptViewTests(TestCase):
