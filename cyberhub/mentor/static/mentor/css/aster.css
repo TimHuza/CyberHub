@@ -1,0 +1,359 @@
+.aster-layout {
+  --aster-width: 46rem;
+  display: grid;
+  grid-template-columns: 18rem minmax(0, 1fr);
+  height: 100vh;
+  height: 100dvh;
+  background: var(--ch-bg);
+}
+
+.aster-layout [hidden] { display: none; }
+
+.aster-sidebar {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .75rem;
+  padding: 1.25rem 1rem;
+  border-inline-end: 1px solid var(--ch-border);
+}
+
+.aster-sidebar h1 {
+  margin: .4rem 0 0;
+  color: var(--ch-text-strong);
+  font-size: 1.65rem;
+  font-weight: 600;
+  letter-spacing: -.035em;
+}
+
+.aster-sidebar .qef-back {
+  display: inline-flex;
+  margin-bottom: 1.25rem;
+  padding: .35rem .5rem;
+  border-radius: .4rem;
+  color: var(--ch-text-strong);
+  font-size: 1.35rem;
+  text-decoration: none;
+}
+
+.aster-sidebar .qef-back:hover, .aster-sidebar .qef-back:focus-visible {
+  background: var(--ch-surface-2);
+  color: var(--ch-accent);
+}
+
+.aster-new {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .4rem;
+  min-height: 2.75rem;
+  padding: 0 .65rem;
+  border-radius: .65rem;
+  color: var(--ch-text-strong);
+  font-size: 1.15rem;
+  text-decoration: none;
+}
+
+.aster-new span { color: var(--ch-accent); }
+.aster-new:hover { background: var(--ch-surface-2); color: var(--ch-text-strong); }
+
+.aster-history {
+  align-self: stretch;
+  min-width: 0;
+  overflow: auto;
+  border-top: 1px solid var(--ch-border);
+  padding-top: .65rem;
+}
+
+.aster-history ul {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .25rem;
+  margin: 0;
+  padding: .15rem;
+  list-style: none;
+}
+
+.aster-history a {
+  display: block;
+  min-width: 0;
+  padding: .45rem .55rem;
+  overflow: hidden;
+  border-radius: .55rem;
+  color: var(--ch-muted-control);
+  font-size: 1.15rem;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aster-chat-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  border-radius: .55rem;
+}
+
+.aster-chat-row:hover, .aster-chat-row:has([aria-current="page"]) {
+  background: var(--ch-surface-2);
+}
+
+.aster-history a:hover, .aster-history a[aria-current="page"] {
+  color: var(--ch-text-strong);
+}
+
+.aster-chat-options {
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 0;
+  border-radius: .4rem;
+  background: transparent;
+  color: var(--ch-muted-control);
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.aster-chat-options:hover, .aster-chat-actions button:hover {
+  background: var(--ch-surface-3);
+}
+
+.aster-chat-options:focus-visible { outline-offset: -3px; }
+
+.aster-chat-actions {
+  position: fixed;
+  inset: auto;
+  width: 9rem;
+  margin: 0;
+  padding: .25rem;
+  border: 1px solid var(--ch-border-strong);
+  border-radius: .55rem;
+  background: var(--ch-surface);
+  box-shadow: 0 .4rem 1.25rem rgb(0 0 0 / .25);
+}
+
+.aster-chat-actions button {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  width: 100%;
+  min-height: 2.25rem;
+  padding: .35rem .65rem;
+  border: 0;
+  border-radius: .35rem;
+  background: transparent;
+  color: var(--ch-muted-control);
+  text-align: start;
+}
+
+.aster-chat-actions i { width: 1rem; text-align: center; }
+.aster-chat-actions [data-chat-action="delete"] { color: var(--bs-danger-text-emphasis); }
+
+.aster-chat-dialog {
+  width: min(26rem, calc(100% - 2rem));
+  padding: 1.25rem;
+  border: 1px solid var(--ch-border-strong);
+  border-radius: .75rem;
+  background: var(--ch-surface);
+  color: var(--ch-text-strong);
+}
+
+.aster-chat-dialog::backdrop { background: rgb(0 0 0 / .6); }
+.aster-chat-dialog h2 { margin-bottom: 1rem; font-size: 1.25rem; }
+.aster-chat-dialog p { overflow-wrap: anywhere; }
+.aster-dialog-error { margin: .5rem 0 0; color: var(--bs-danger-text-emphasis); }
+.aster-dialog-error:empty { margin: 0; }
+
+.aster-dialog-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: .5rem;
+  margin-top: 1.25rem;
+}
+
+.aster-main {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.aster-scroll {
+  overflow: auto;
+  padding: 2rem clamp(1rem, 4vw, 3rem);
+}
+
+.aster-empty {
+  display: grid;
+  align-content: center;
+  min-height: 100%;
+  text-align: center;
+}
+
+.aster-empty h2 {
+  margin: 0;
+  color: var(--ch-text-strong);
+  font-size: clamp(1.6rem, 4vw, 2.35rem);
+  font-weight: 600;
+  letter-spacing: -.045em;
+}
+
+.aster-empty p {
+  margin: .55rem 0 0;
+  color: var(--ch-muted-control);
+}
+
+.aster-thread {
+  display: grid;
+  gap: 1.75rem;
+  width: min(100%, var(--aster-width));
+  margin-inline: auto;
+}
+
+.aster-question {
+  justify-self: end;
+  max-width: min(85%, 36rem);
+  padding: .7rem 1rem;
+  border: 1px solid var(--ch-border-strong);
+  border-radius: 1.15rem 1.15rem .4rem 1.15rem;
+  background: var(--ch-surface-2);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.aster-answer {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr);
+  gap: .65rem;
+  align-items: start;
+}
+
+.aster-avatar {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-top: .15rem;
+  border-radius: 50%;
+  background: var(--ch-accent);
+}
+
+.aster-answer h2 {
+  margin: 0 0 .5rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.aster-reply { line-height: 1.65; }
+
+.aster-thinking {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  color: var(--ch-muted-control);
+  font-size: .9rem;
+}
+
+.aster-dots { display: inline-flex; gap: .22rem; }
+.aster-dots span {
+  width: .32rem;
+  height: .32rem;
+  border-radius: 50%;
+  background: currentColor;
+  animation: aster-pulse 1.2s infinite ease-in-out;
+}
+.aster-dots span:nth-child(2) { animation-delay: .15s; }
+.aster-dots span:nth-child(3) { animation-delay: .3s; }
+
+@keyframes aster-pulse {
+  0%, 70%, 100% { opacity: .4; transform: translateY(0); }
+  35% { opacity: 1; transform: translateY(-.18rem); }
+}
+
+.aster-composer-area {
+  padding: .75rem clamp(1rem, 4vw, 3rem) max(1.5rem, env(safe-area-inset-bottom));
+}
+
+.aster-composer-inner {
+  width: min(100%, var(--aster-width));
+  margin-inline: auto;
+}
+
+.aster-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: .6rem;
+  padding: .35rem;
+  border: 1px solid var(--ch-border-strong);
+  border-radius: 1.65rem;
+  background: var(--ch-surface);
+}
+
+.aster-composer:focus-within { border-color: var(--ch-accent); }
+
+.aster-composer textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 2.5rem;
+  max-height: 9rem;
+  padding: .55rem 0 .45rem .65rem;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  resize: none;
+  field-sizing: content;
+}
+
+.aster-composer textarea::placeholder { color: var(--ch-muted-control); }
+
+.aster-send {
+  display: grid;
+  flex: 0 0 2.5rem;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ch-accent);
+  color: #16110c;
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1;
+}
+.aster-send:hover { background: var(--ch-accent-hover); }
+.aster-send:disabled { opacity: .55; cursor: wait; }
+.aster-layout :where(a, button):focus-visible { outline: 2px solid var(--ch-accent); outline-offset: 3px; }
+.aster-error:not(:empty) { margin: 0 .55rem .5rem; color: var(--bs-danger-text-emphasis, #ed857b); }
+
+.aster-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 42rem) {
+  .aster-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .aster-sidebar {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: .35rem .65rem;
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--ch-border);
+  }
+  .aster-sidebar .qef-back { margin-bottom: 0; }
+  .aster-sidebar h1 { margin: 0 auto 0 0; font-size: 1.35rem; }
+  .aster-history { flex: 0 0 100%; padding-block: .25rem; }
+  .aster-history ul { display: flex; }
+  .aster-history li { flex: 0 0 auto; max-width: 12rem; }
+  .aster-scroll { padding-block: 1.25rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aster-dots span { animation: none; }
+}

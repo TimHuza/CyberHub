@@ -1,0 +1,121 @@
+{% extends "core/base.html" %}
+{% load static %}
+
+{% block title %}Aster · CyberHub{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'mentor/css/aster.css' %}">
+{% endblock %}
+
+{% block layout %}
+<div class="aster-layout">
+  <aside class="aster-sidebar" aria-label="Aster navigation">
+    <a class="qef-back" href="{% url 'core:home' %}" aria-label="Back to the CyberHub dashboard" title="Back to dashboard"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i></a>
+    <h1>Aster</h1>
+    <a class="aster-new" href="{% url 'mentor:chat' %}"><span aria-hidden="true">＋</span> New Chat</a>
+    <nav class="aster-history" id="aster-history" aria-label="Saved chats"{% if not conversations %} hidden{% endif %}>
+      <ul id="aster-chat-list">
+        {% for saved_chat in conversations %}
+          <li class="aster-chat-row" data-rename-url="{% url 'mentor:rename_conversation' saved_chat.pk %}" data-delete-url="{% url 'mentor:delete_conversation' saved_chat.pk %}">
+            <a href="{% url 'mentor:conversation' saved_chat.pk %}"{% if saved_chat.pk == conversation.pk %} aria-current="page"{% endif %}>{{ saved_chat.title }}</a>
+          </li>
+        {% endfor %}
+      </ul>
+    </nav>
+  </aside>
+
+  <main class="aster-main" aria-label="Chat with Aster">
+    <div class="aster-scroll" id="aster-scroll">
+      <div class="aster-empty" id="aster-empty"{% if transcript %} hidden{% endif %}>
+        <h2>What's on your mind?</h2>
+        <p>Ask a cybersecurity question.</p>
+      </div>
+
+      <div class="aster-thread" id="aster-thread">
+        {% for message in transcript %}
+          {% if message.role == "user" %}
+            <article class="aster-question" aria-label="Your message">{{ message.content }}</article>
+          {% else %}
+            <section class="aster-answer" aria-label="Aster reply">
+              <span class="aster-avatar" aria-hidden="true"></span>
+              <div class="aster-answer-body">
+                <h2>Aster</h2>
+                <div class="ch-markdown aster-reply">{{ message.content }}</div>
+              </div>
+            </section>
+          {% endif %}
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="aster-composer-area">
+      <div class="aster-composer-inner">
+        <div class="aster-visually-hidden" id="aster-status" role="status"></div>
+        <div class="aster-error" id="aster-error" role="alert">{% if error %}{{ error }}{% endif %}{% for message in form.question.errors %}{{ message }}{% endfor %}</div>
+        <form class="aster-composer" id="aster-form" method="post" action="{% if conversation %}{% url 'mentor:conversation' conversation.pk %}{% else %}{% url 'mentor:chat' %}{% endif %}">
+          {% csrf_token %}
+          <label class="aster-visually-hidden" for="{{ form.question.id_for_label }}">Cybersecurity question</label>
+          <textarea name="{{ form.question.html_name }}" id="{{ form.question.id_for_label }}" rows="1" maxlength="{{ form.question.field.max_length }}" placeholder="Ask Aster" required>{{ form.question.value|default_if_none:"" }}</textarea>
+          <button type="submit" class="aster-send" aria-label="Send message" title="Send message"><span aria-hidden="true">↑</span></button>
+        </form>
+      </div>
+    </div>
+  </main>
+</div>
+
+<template id="aster-chat-options">
+  <button type="button" class="aster-chat-options" popovertarget="aster-chat-actions"><span aria-hidden="true">⋯</span></button>
+</template>
+
+<div class="aster-chat-actions" id="aster-chat-actions" popover aria-label="Chat actions">
+  <button type="button" data-chat-action="rename" autofocus><i class="fa-solid fa-pencil" aria-hidden="true"></i> Rename</button>
+  <button type="button" data-chat-action="delete"><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete</button>
+</div>
+
+<dialog class="aster-chat-dialog" id="aster-rename-chat" aria-labelledby="aster-rename-heading">
+  <form method="post">
+    {% csrf_token %}
+    <h2 id="aster-rename-heading">Rename chat</h2>
+    <label class="form-label" for="aster-chat-title">Chat name</label>
+    <input class="form-control" id="aster-chat-title" name="{{ title_form.title.html_name }}" maxlength="{{ title_form.title.field.max_length }}" required autofocus>
+    <p class="aster-dialog-error" role="alert"></p>
+    <div class="aster-dialog-buttons">
+      <button type="button" class="btn btn-outline-secondary" data-close-dialog>Cancel</button>
+      <button type="submit" class="btn btn-accent">Rename</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="aster-chat-dialog" id="aster-delete-chat" aria-labelledby="aster-delete-heading" aria-describedby="aster-delete-prompt">
+  <form method="post">
+    {% csrf_token %}
+    <h2 id="aster-delete-heading">Delete chat?</h2>
+    <p id="aster-delete-prompt">Are you sure you want to delete <strong id="aster-delete-title"></strong>? This will permanently delete its messages.</p>
+    <p class="aster-dialog-error" role="alert"></p>
+    <div class="aster-dialog-buttons">
+      <button type="button" class="btn btn-outline-secondary" data-close-dialog autofocus>Cancel</button>
+      <button type="submit" class="btn btn-danger">Delete</button>
+    </div>
+  </form>
+</dialog>
+
+<template id="aster-pending">
+  <article class="aster-question" aria-label="Your message"></article>
+  <section class="aster-answer" aria-label="Aster reply">
+    <span class="aster-avatar" aria-hidden="true"></span>
+    <div class="aster-answer-body">
+      <h2>Aster</h2>
+      <div class="aster-thinking" aria-hidden="true">
+        <span>Aster is thinking</span>
+        <span class="aster-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+      </div>
+      <div class="ch-markdown aster-reply" aria-live="polite"></div>
+    </div>
+  </section>
+</template>
+{% endblock %}
+
+{% block search_scripts %}{% endblock %}
+{% block extra_scripts %}
+<script src="{% static 'mentor/js/aster.js' %}" defer></script>
+{% endblock %}
