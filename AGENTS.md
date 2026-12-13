@@ -22,7 +22,7 @@ Never introduce a technology, package or service the owner has not approved.
 - One Django app per component, plus a small `core` app for shared pieces.
 - Components interact only through each other's service functions — never import another app's models to query/write them directly.
 - Each piece of data has one owner component; others reference it, never copy it.
-- AIM reads PTM data **only** when the user uses `/ptm`.
+- AIM reads PTM data **only** when the user uses `/ptm` or `/dstrk`. `/dstrk` can read only the current study streak.
 - Prefer simple, readable solutions over clever or "enterprise" patterns. No premature abstraction.
 
 ## Code quality & security

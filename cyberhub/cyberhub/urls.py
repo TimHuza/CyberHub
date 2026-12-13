@@ -25,5 +25,6 @@ urlpatterns = [
     path("commands/", include("commands.urls")),
     path("quizzes/", include("quizzes.urls")),
     path("progress/", include("progress.urls")),
+    path("aster/", include("mentor.urls")),
     path("", include("core.urls")),
 ]

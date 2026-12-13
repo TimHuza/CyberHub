@@ -10,7 +10,7 @@
 4. Project structure
 5. Database design
 6. Component integration
-7. AI architecture (AIM + shared AI client)
+7. [Aster (AIM) and the shared AI client](#7-aster-aim-and-the-shared-ai-client)
 8. NTT architecture
 9. Security architecture
 10. Testing strategy
@@ -42,6 +42,8 @@
 
 CyberHub is **one Django website** made of **five feature modules** plus a small shared core. Everything runs locally: the browser talks to Django, Django stores data in SQLite, and Django talks to Ollama over `localhost` when AI is needed.
 
+**Aster** is CyberHub's built-in AI assistant for studying cybersecurity. It is the user-facing name of the AI Mentor (AIM) component, implemented in the `mentor` Django app and available at `/aster/`.
+
 ```mermaid
 flowchart LR
     B[Browser<br/>HTML + Bootstrap + a little JS] -->|HTTP| D
@@ -53,7 +55,7 @@ flowchart LR
         NTT[notes - NTT]
         QEF[quizzes - QEF]
         CLV[commands - CLV]
-        AIM[mentor - AIM]
+        AIM[Aster<br/>mentor app - AIM]
         PTM[progress - PTM]
     end
 
@@ -96,14 +98,14 @@ notes = notes_services.get_notes(user, folder_ids=[3])
 
 **Loose-coupling rules**
 1. **Read services return plain data, not model objects** (e.g. a `NoteData` dataclass). Callers cannot accidentally `save()` — "read-only" is enforced by code.
-2. **Dependencies point one way.** PTM has no component dependencies. NTT and QEF call PTM. QEF and AIM call NTT. AIM reads CLV only through `/cmd` and reads PTM only through `/ptm` and `/dstrk`. No component calls AIM.
+2. **Dependencies point one way.** PTM has no component dependencies. NTT and QEF call PTM. QEF calls NTT, and Aster will use the same NTT read services when note attachments are available. Aster reads CLV only through `/cmd` and reads PTM only through `/ptm` or `/dstrk`. `/dstrk` reads only the current streak. No component calls AIM.
 
 ```mermaid
 flowchart LR
     NTT -->|record_event| PTM
     QEF -->|record_event| PTM
     QEF -->|get_notes / list_folders| NTT
-    AIM -->|get_notes / list_folders| NTT
+    AIM -.->|planned note attachments| NTT
     AIM -.->|/ptm or /dstrk| PTM
     AIM -.->|/cmd| CLV
     QEF & AIM --> CORE_AI[core.ai]
@@ -216,7 +218,6 @@ erDiagram
 
     USER ||--o{ CONVERSATION : owns
     CONVERSATION ||--o{ MESSAGE : has
-    USER ||--o{ EDUCATIONAL_FILE : uploads
 
     USER ||--o{ ACTIVITY_EVENT : generates
 
@@ -230,9 +231,8 @@ erDiagram
     TAB { int id string name int order }
     CATEGORY { int id string name int order }
     COMMAND { int id string name string syntax text description text parameters text examples text personal_notes bool is_favorite }
-    CONVERSATION { int id string title datetime updated_at }
-    MESSAGE { int id string role text content string command datetime created_at }
-    EDUCATIONAL_FILE { int id string title file path string kind text extracted_text datetime uploaded_at }
+    CONVERSATION { int id string title int revision datetime updated_at }
+    MESSAGE { int id string role text content bool include_in_context datetime created_at }
     ACTIVITY_EVENT { int id string kind string source datetime occurred_at json data }
 ```
 
@@ -253,14 +253,39 @@ erDiagram
 - Statistics are **computed by queries** over events — no counters that can drift.
 - **Not duplication:** QEF owns *the quiz*; PTM owns *the history of activity* (like a bank statement vs. a wallet). Computing stats live from other apps would make deleted notes vanish from history and make PTM depend on every component.
 
+#### Badges
+
+PTM uses each user's recorded activity to check badge goals. A badge unlocks automatically when the user meets its goal. For example, a badge for **Create 5 notes** unlocks when PTM has recorded five note creations for that user.
+
+- **Badges page.** The **Badges** tab in the left sidebar opens a page listing all 10 badges, their generated images, and their earning requirements. Unearned badges appear in grayscale. Earned badges appear in full color.
+- **Badge details.** Clicking an earned badge opens its details with the badge image, name, and description. The **Set badge** button at the bottom saves it as the user's featured badge. Setting another earned badge replaces the current selection.
+- **Featured badge on the home dashboard.** The top-right **Notes created** card becomes the featured badge card and shows the selected badge's image and name. Before the user selects a badge, the card shows **Choose a badge** and links to the Badges page.
+- **Badge progress on the home dashboard.** The left **Correct answers** ring becomes **Badges earned**, with the caption **All time**. It shows the percentage of all available badges the user has earned. Earning 2 of 10 badges displays **20%**.
+
+| Badge | Description | How to earn it |
+|---|---|---|
+| **Bicentury Cipher** | A milestone for all the quiz practice you’ve put in. | Answer 200 quiz questions correctly across completed attempts. |
+| **Aster Insider** | You discovered one of Aster’s hidden features. | Successfully use any secret command in Aster for the first time. |
+| **Clean Sweep** | You got every answer right. | Score 100% on a quiz with at least 10 questions. |
+| **Comeback** | You learned from your mistakes and came back stronger. | Score below 70% on a quiz, then score at least 90% on a retake. |
+| **Vault Explorer** | You explored different parts of the Command Library. | Open a command entry in 3 different library tabs. |
+| **Quick Reference** | You built a shortlist of commands worth keeping handy. | Favorite 5 different commands in the Command Library. |
+| **Teach It Back** | You practiced explaining a concept in your own words. | Use Aster’s `/feynman` command to get feedback on your explanation of a topic. |
+| **Unbroken Orbit** | A full month of showing up to study. | Keep your CyberHub study streak alive for 31 consecutive days. |
+| **Field Notes** | You built an organized collection of study notes. | Create 5 folders in Note Taker and add at least 3 notes to each. |
+| **Perfect at Full Power** | You aced a quiz at its maximum length. | Answer every question correctly on a quiz with the maximum number of questions, currently 15. |
+
+Badge artwork will be decided later.
+
 ### CLV — command library
 - **Tab** → **Category** (optional `parent` for sub-categories) → **Command**.
 - **Command:** `name`, `syntax`, `description`, `parameters`, `examples`, `personal_notes` (Markdown text), `is_favorite`.
 - Tabs and categories are data created in the UI — no code changes to add new ones.
 
-### AIM — mentor
-- **Conversation** → **Message** (`role`, `content`, `command` used, e.g. `exlit`).
-- **EducationalFile:** uploaded file + `extracted_text` stored once at upload.
+### Aster (AIM) — conversations and messages
+- **Conversation:** belongs to the signed-in user and stores the title, last update time, and a revision used to detect overlapping replies.
+- **Message:** belongs to a conversation and stores the role, original text, creation time, and whether it can be included in later model requests.
+- Planned **EducationalFile:** uploaded file with text extracted and stored at upload time.
 - Later, only if RAG is approved: **Chunk** (text + embedding) — a rebuildable index (§7).
 
 ---
@@ -270,25 +295,26 @@ erDiagram
 | Flow | How | Data copied? |
 |---|---|---|
 | NTT → QEF | `notes.services.get_notes(user, note_ids=…, folder_ids=…)` at generation time | No — only generated questions are stored |
-| NTT → AIM | Same NTT read services, when notes/folders are attached | No |
+| NTT → AIM (planned) | Aster will use the NTT read services for selected notes and folders. | No separate copy of the source material |
 | NTT → PTM | `progress.services.record_event(user, "note_created", source="ntt", data={...})` after save | Event only |
 | QEF → PTM | `record_event(user, "quiz_completed", source="qef", data={total, correct, incorrect, topic, quiz_id})` | Event only |
-| CLV → AIM | `/cmd [category]` reads the user's CLV commands for the requested category through a CLV read service | No |
-| PTM → AIM | `/ptm` reads `progress.services.get_summary(user)` or `get_weak_topics(user)` as needed. `/dstrk` reads `progress.services.get_day_streak(user)`. | No |
+| CLV → AIM | `/cmd [category]` reads command names and links from the shared library through `commands.services.list_category_commands(name)`. | Only the reply is saved in the transcript |
+| PTM → AIM | `/ptm` reads `progress.services.get_summary(user)`, `get_weak_topics(user)`, and `get_day_streak(user)`. `/dstrk` calls only `get_day_streak(user)`. | Only the reply is saved in the transcript |
 
 **Entry into PTM:** direct `record_event()` calls (recommended — visible, easy to trace and test) vs. Django signals (looser coupling, hidden flow). Because everything goes through one function, switching later only touches callers.
 
 ---
 
-## 7. AI architecture
+## 7. Aster (AIM) and the shared AI client
+
+Aster explains cybersecurity concepts in plain language, answers follow-up questions, and helps users practice explaining what they have learned. Signed-in users can start a chat from the Aster navigation entry and reopen, rename, or delete conversations from the chat sidebar. Chat history is stored in CyberHub's database, and model requests go to local Ollama.
 
 ### Django ↔ Ollama
-Ollama is a local HTTP server (`http://127.0.0.1:11434`). All access goes through **`core/ai/client.py`** with ~3 functions: `chat(messages, …)`, `generate_json(messages, schema)`, later `embed(text)`.
-- Model, host, timeout and context size configured in one place (settings / `.env`).
-- AIM uses `qwen3.5:4b` by default and sets `think: false` for everyday chat to limit response latency.
-- AIM starts with one configurable chat model. `gemma3:4b` is available locally for future task-specific evaluation.
-- Tests replace this module with a fake — the test suite never calls the real model.
-- Ollama offline → one clear "AI is offline — start Ollama" message.
+Ollama is a local HTTP server (`http://127.0.0.1:11434`). Aster calls it through the shared `core.ai.client.chat()` function.
+
+- Django settings define the model, host, timeout, and context size. Aster uses `qwen3.5:4b` by default with thinking disabled.
+- Aster asks Ollama for a structured reply with a status and Markdown answer. The mentor service validates that structure and supplies a standard reply for off-topic or unsafe requests.
+- The chat shows a clear error when Ollama is unreachable, times out, or returns an invalid reply.
 
 ### Chat request flow
 
@@ -296,35 +322,38 @@ Ollama is a local HTTP server (`http://127.0.0.1:11434`). All access goes throug
 sequenceDiagram
     participant U as User (browser)
     participant V as mentor view
-    participant R as command registry
-    participant N as notes.services
-    participant P as progress.services
+    participant S as mentor.services
+    participant R as mentor.commands
     participant AI as core.ai.client → Ollama
-    U->>V: "/ptm what should I revise?" (+ selected folder)
-    V->>R: parse first word of the user's own text
-    R->>P: get_summary(user), get_weak_topics(user) for /ptm
-    V->>N: get_notes(user, folder_ids=[…])  (if sources selected)
-    V->>AI: system rules + delimited context + last N messages + question
-    AI-->>V: answer
-    V->>V: save Message rows; render via sanitized Markdown
-    V-->>U: answer
+    U->>V: Submit a question or slash command
+    V->>S: Pass validated input and the user's chat
+    S->>R: Check for a slash command
+    R-->>S: Direct reply, model prompt, or ordinary question
+    opt The answer needs the model
+        S->>AI: System instructions, recent context, and current input
+        AI-->>S: Structured reply
+    end
+    S-->>V: Reply and context flag
+    V->>S: Save both messages in one transaction
+    V-->>U: Display the sanitized Markdown reply
 ```
 
 ### Secret commands
 
-| You type | What AIM does |
+| You type | What Aster does |
 |---|---|
-| `/ptm` | Shows a brief progress summary. You can add a question about your progress after the command. |
-| `/cmd [category]` | Lists the commands from the requested CLV category. |
-| `/help` | Lists the registered AIM command names only. |
-| `/exlit` | Explains the last AIM answer as if you were 12, using plain language and simple examples. You can add a topic after the command. |
+| `/ptm` | Shows study totals, quiz accuracy, up to five weak topics, and the current daily streak. Add a question to ask local Ollama about your progress. |
+| `/dstrk` | Shows your current daily study streak. |
+| `/cmd [category]` | Looks up a command group by its heading inside a CLV tab. Links open the entry's details or jump to the group for description-only entries. |
+| `/help` | Lists the registered slash command names. |
 | `/cmpra [A] vs [B]` | Compares two items in a table. For example, `/cmpra TCP vs UDP`. |
 | `/tldr [text]` | Summarizes the pasted text in 3–5 bullet points. |
-| `/dstrk` | Shows your current daily study streak from PTM. |
-| `/feynman` | Reviews the explanation you just gave and points out mistakes and gaps. You can also include your explanation after the command. |
-| `/simpler` | Rewrites the last AIM answer in simpler language. |
+| `/feynman` | Send your explanation first, then enter this command on its own to get feedback. |
+| `/simpler` | Enter this command on its own to rewrite the latest study answer in simpler language. |
 
-- **Registry.** Each handler can return a direct reply or prepare a prompt and context for the local model. `/help` reads its list from the registry. `/cmd` and `/dstrk` return their service results directly.
+`/exlit` is planned in [AIM Development Phases](AIM-Phases.md).
+
+- **Registry.** Each handler can return a direct reply or prepare a prompt and context for the local model. `/help` reads its list from the registry. `/cmd`, `/dstrk`, and a bare `/ptm` reply directly. A `/ptm` question sends progress data to the model for that turn only. Both messages are excluded from later model context.
 - **Arguments.** A command can run on its own when its handler has a default. If required text or prior context is missing, AIM asks for the specific input it needs.
 - Recognized **only at the start of the user's own typed message** — never in notes, PDFs or AI output.
 - New command = one handler + one registry line; the chat view never changes.
@@ -332,13 +361,13 @@ sequenceDiagram
 - "Secret" = hidden from UI, **not** a security mechanism.
 
 ### Conversation history
-Stored in DB; send the **last N messages** fitting a size budget. Summarizing older history is a later option.
+The full transcript stays in the database until the user deletes the conversation. For each model request, Aster includes up to six eligible recent messages, each shortened to 500 characters. Direct command replies, off-topic or unsafe exchanges, and `/ptm` questions and replies remain visible in the transcript and are excluded from later model requests.
 
 ### Context size
 - Set `num_ctx` explicitly. The context budget needs to cover the system instructions, selected notes or files, recent chat history and the response.
 - Choose the context size by testing `qwen3.5:4b` with representative study material on the 8 GB GPU. Larger context sizes use more memory. Check GPU placement with `ollama ps` and measure response latency before raising the budget.
 
-### Retrieval stages
+### Planned retrieval stages
 | Stage | Method | When |
 |---|---|---|
 | 1. Put selected text in the prompt ✅ | Selected notes/folders/files inserted, within a budget; clear message if too much is selected | Phase 6 |
@@ -348,7 +377,7 @@ Stored in DB; send the **last N messages** fitting a size budget. Summarizing ol
 - **Embedding ownership:** AIM owns them as a **rebuildable index** (note IDs + `updated_at`); stale notes are re-embedded. NTT needs no knowledge of AIM.
 - **LangChain:** not needed for stages 1–2; worth it for complex chains, many loaders, or tool-using agents.
 
-### Educational documents
+### Planned educational documents
 - Upload: verify signature (`%PDF-`), size limit, random filename, stored in `media/`.
 - Extract text once with `pypdf` into `extracted_text`; scanned PDFs (no text layer) are marked "no text found" — OCR out of scope.
 - Transcripts: plain text formats read directly (format to be confirmed).
@@ -450,8 +479,8 @@ Only via `notes/services.py`: `list_folders(user)`, `get_notes(user, folder_ids,
 | **2. CLV** ✅ | Tabs, categories, commands, search, favourites | CLV | Self-referencing relations, search, filtering | Used during labs |
 | **3. QEF** | Create Quiz → request JSON → `codex_watch` runs Codex → quiz JSON → Upload Quiz; validation; take quiz; review mistakes; results stored in QEF (see `docs/QEF-Plan.md`) | QEF, NTT | Services, file I/O with safe paths, subprocess, JSON validation, mocking in tests, complex relations | Quiz generated, uploaded, taken and reviewed; watcher-off and invalid JSON handled |
 | **4. PTM** | Event log, `record_event`; NTT reports `note_created`, QEF reports `quiz_completed`; backfill existing notes and attempts; dashboard (counts, quiz stats, weak topics) | PTM, NTT, QEF | Service layer, cross-app integration, aggregation | Dashboard numbers match real notes/quizzes |
-| **5. AIM chat** | Chat with history, command registry, `/exlit` (reuses `core.ai.client`) | AIM | Prompts, conversation history, timeouts | Chat works; Ollama-off handled |
-| **6. AIM knowledge** | Attach notes/folders, upload PDFs/transcripts, extraction, `/ptm` | AIM, NTT, PTM | Uploads, PDF parsing, context budgeting, prompt-injection defence | AIM answers from notes; `/ptm` works |
+| **5. Aster chat** | Local chat, saved conversations, and study commands with CLV and PTM lookups | AIM, CLV, PTM | Prompts, conversation history, timeouts | Chat and commands work with clear Ollama errors |
+| **6. Aster study sources** | Attach notes and folders, upload PDFs or transcripts, and extract their text | AIM, NTT | Uploads, PDF parsing, context budgeting, prompt-injection defence | Aster answers from selected study sources |
 | **7. PTM insights** | Progress over time, charts | PTM | Analytical queries, visualization | — |
 | **8. RAG (if needed)** | Chunking, embeddings, similarity search | AIM | Embeddings, vector search | Large folders answered well |
 | **9. Production-ready** | PostgreSQL, Docker, CI, backups, hardening, **disable or protect open sign-up**, note images, export | all | DevOps, containers, CI/CD | `check --deploy` clean |

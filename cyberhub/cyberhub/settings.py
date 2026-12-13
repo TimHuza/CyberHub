@@ -24,6 +24,12 @@ load_dotenv(BASE_DIR / ".env")
 # Folder Codex works in (outside the repo). Empty = export/import of Codex files disabled.
 CODEX_SOURCES_DIR = os.environ.get("CODEX_SOURCES_DIR", "")
 
+OLLAMA_HOST = "http://127.0.0.1:11434"
+OLLAMA_TIMEOUT = 120
+OLLAMA_KEEP_ALIVE = "30m"
+OLLAMA_CONTEXT_SIZE = 4096
+AIM_OLLAMA_MODEL = "qwen3.5:4b"
+
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
@@ -60,6 +66,7 @@ INSTALLED_APPS = [
     "commands",
     "quizzes",
     "progress",
+    "mentor",
 ]
 
 MIDDLEWARE = [
