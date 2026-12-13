@@ -3,13 +3,15 @@
 
 {% block title %}Aster · CyberHub{% endblock %}
 
+{% block favicon %}<link rel="icon" type="image/x-icon" sizes="16x16 32x32" href="{% static 'mentor/aster-favicon.ico' %}">{% endblock %}
+
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'mentor/css/aster.css' %}">
 {% endblock %}
 
 {% block layout %}
 <div class="aster-layout">
-  <aside class="aster-sidebar" aria-label="Aster navigation">
+  <aside class="aster-sidebar" id="aster-sidebar" aria-label="Aster navigation">
     <a class="qef-back" href="{% url 'core:home' %}" aria-label="Back to the CyberHub dashboard" title="Back to dashboard"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i></a>
     <h1>Aster</h1>
     <a class="aster-new" href="{% url 'mentor:chat' %}"><span aria-hidden="true">＋</span> New Chat</a>
@@ -22,6 +24,7 @@
         {% endfor %}
       </ul>
     </nav>
+    <div class="aster-sidebar-resizer" id="aster-sidebar-resizer" role="separator" aria-label="Resize chat sidebar" aria-controls="aster-sidebar" aria-orientation="vertical" tabindex="0" hidden></div>
   </aside>
 
   <main class="aster-main" aria-label="Chat with Aster">
@@ -52,8 +55,10 @@
       <div class="aster-composer-inner">
         <div class="aster-visually-hidden" id="aster-status" role="status"></div>
         <div class="aster-error" id="aster-error" role="alert">{% if error %}{{ error }}{% endif %}{% for message in form.question.errors %}{{ message }}{% endfor %}</div>
+        <div class="aster-sources" id="aster-sources" role="group" aria-label="Selected sources"></div>
         <form class="aster-composer" id="aster-form" method="post" action="{% if conversation %}{% url 'mentor:conversation' conversation.pk %}{% else %}{% url 'mentor:chat' %}{% endif %}">
           {% csrf_token %}
+          <button type="button" class="aster-attach" id="aster-attach" aria-label="Attach notes or folders" title="Attach notes or folders" aria-haspopup="dialog" aria-controls="aster-picker"><i class="fa-solid fa-paperclip" aria-hidden="true"></i></button>
           <label class="aster-visually-hidden" for="{{ form.question.id_for_label }}">Cybersecurity question</label>
           <textarea name="{{ form.question.html_name }}" id="{{ form.question.id_for_label }}" rows="1" maxlength="{{ form.question.field.max_length }}" placeholder="Ask Aster" required>{{ form.question.value|default_if_none:"" }}</textarea>
           <button type="submit" class="aster-send" aria-label="Send message" title="Send message"><span aria-hidden="true">↑</span></button>
@@ -62,6 +67,39 @@
     </div>
   </main>
 </div>
+
+<dialog class="aster-chat-dialog" id="aster-picker" aria-labelledby="aster-picker-title">
+  <h2 id="aster-picker-title">Attach notes or folders</h2>
+  {% if form.folders %}
+    <p>Folders include all notes in their subfolders. Selections apply to this question only.</p>
+    <div class="aster-source-tree">
+      {% for folder in form.source_folders %}
+        <details id="aster-folder-{{ folder.id }}" data-parent="{{ folder.parent_id|default_if_none:'' }}">
+          <summary>
+            <label>
+              <input type="checkbox" form="aster-form" name="folder_ids" value="{{ folder.id }}"{% if folder.checked %} checked{% endif %}>
+              <i class="fa-solid fa-folder" aria-hidden="true"></i>
+              <span>{{ folder.name }}</span>
+            </label>
+          </summary>
+          {% for note in folder.notes %}
+            <label>
+              <input type="checkbox" form="aster-form" name="note_ids" value="{{ note.id }}"{% if note.checked %} checked{% endif %}>
+              <i class="fa-regular fa-file-lines" aria-hidden="true"></i>
+              <span>{{ note.title }}</span>
+            </label>
+          {% endfor %}
+        </details>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p>Create a folder and a note in Note Taker to attach them here.</p>
+  {% endif %}
+  <form method="dialog" class="aster-dialog-buttons">
+    <button class="btn btn-outline-secondary" value="cancel">Cancel</button>
+    <button class="btn btn-accent" value="apply">Done</button>
+  </form>
+</dialog>
 
 <template id="aster-chat-options">
   <button type="button" class="aster-chat-options" popovertarget="aster-chat-actions"><span aria-hidden="true">⋯</span></button>

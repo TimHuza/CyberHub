@@ -20,15 +20,20 @@ def chat(request, conversation_id=None):
     if conversation_id is not None:
         conversation = get_object_or_404(conversations, pk=conversation_id)
 
-    form = QuestionForm()
+    form = QuestionForm(request.POST if request.method == "POST" else None, user=request.user)
     error = None
     if request.method == "POST":
         wants_json = request.headers.get("Accept") == "application/json"
-        form = QuestionForm(request.POST)
         if form.is_valid():
             question = form.cleaned_data["question"]
             try:
-                reply, include_in_context = services.get_reply(conversation, question)
+                reply, include_in_context = services.get_reply(
+                    request.user, conversation, question,
+                    source_notes=[
+                        {"title": note.title, "content": note.content}
+                        for note in form.cleaned_data["source_notes"]
+                    ],
+                )
                 conversation = services.save_exchange(
                     request.user, conversation, question, reply, include_in_context=include_in_context,
                 )
@@ -49,10 +54,12 @@ def chat(request, conversation_id=None):
                     })
                 return redirect(url)
 
+        elif wants_json or "question" not in form.errors:
+            error = next(iter(form.errors.values()))[0]
+            status = 422
+
         if wants_json:
-            if error:
-                return JsonResponse({"error": error}, status=status)
-            return JsonResponse({"error": form.errors["question"][0]}, status=422)
+            return JsonResponse({"error": error}, status=status)
 
     transcript = []
     if conversation is not None:

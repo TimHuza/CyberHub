@@ -1,7 +1,15 @@
 .aster-layout {
   --aster-width: 46rem;
+  --aster-sidebar-min: 14rem;
+  --aster-sidebar-width: 25rem;
+  --aster-sidebar-max: 33rem;
+  --aster-chat-min: 24rem;
   display: grid;
-  grid-template-columns: 18rem minmax(0, 1fr);
+  grid-template-columns: clamp(
+    var(--aster-sidebar-min),
+    var(--aster-sidebar-width),
+    min(var(--aster-sidebar-max), 100% - var(--aster-chat-min))
+  ) minmax(0, 1fr);
   height: 100vh;
   height: 100dvh;
   background: var(--ch-bg);
@@ -10,6 +18,7 @@
 .aster-layout [hidden] { display: none; }
 
 .aster-sidebar {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -17,6 +26,34 @@
   padding: 1.25rem 1rem;
   border-inline-end: 1px solid var(--ch-border);
 }
+
+.aster-sidebar-resizer {
+  position: absolute;
+  z-index: 1;
+  inset-block: 0;
+  inset-inline-end: -.75rem;
+  width: 1.5rem;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.aster-sidebar-resizer::after {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(50% - 1px);
+  width: 2px;
+  content: "";
+}
+
+.aster-sidebar-resizer:hover::after,
+.aster-sidebar-resizer:focus-visible::after,
+.aster-layout.is-resizing .aster-sidebar-resizer::after {
+  background: var(--ch-accent);
+}
+
+.aster-sidebar-resizer:focus-visible { outline: 2px solid transparent; }
+
+.aster-layout.is-resizing { cursor: col-resize; user-select: none; }
 
 .aster-sidebar h1 {
   margin: .4rem 0 0;
@@ -294,7 +331,7 @@
   min-width: 0;
   min-height: 2.5rem;
   max-height: 9rem;
-  padding: .55rem 0 .45rem .65rem;
+  padding: .55rem 0 .45rem;
   border: 0;
   outline: 0;
   background: transparent;
@@ -306,7 +343,7 @@
 
 .aster-composer textarea::placeholder { color: var(--ch-muted-control); }
 
-.aster-send {
+.aster-attach, .aster-send {
   display: grid;
   flex: 0 0 2.5rem;
   place-items: center;
@@ -315,6 +352,68 @@
   padding: 0;
   border: 0;
   border-radius: 50%;
+}
+
+.aster-attach {
+  background: transparent;
+  color: var(--ch-text-strong);
+  font-size: 1.1rem;
+}
+
+.aster-attach:hover, .aster-source-tree label:hover, .aster-sources button:hover {
+  background: var(--bs-tertiary-bg);
+}
+
+#aster-picker { width: min(32rem, calc(100% - 2rem)); }
+.aster-source-tree {
+  max-height: 45dvh;
+  overflow: auto;
+  padding: .5rem;
+  border: 1px solid var(--ch-border-strong);
+  border-radius: .5rem;
+}
+
+.aster-source-tree details details, .aster-source-tree details > label { margin-left: 1.25rem; }
+.aster-source-tree summary { cursor: pointer; }
+.aster-source-tree label {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  max-width: calc(100% - 1.5rem);
+  padding: .45rem .25rem;
+  vertical-align: middle;
+  border-radius: .35rem;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.aster-source-tree details > label { display: flex; }
+.aster-source-tree input { accent-color: var(--ch-accent); }
+.aster-source-tree .fa-folder { color: var(--ch-accent); }
+
+.aster-sources:not(:empty) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+  max-height: 18dvh;
+  overflow: auto;
+  padding: .3rem;
+  margin-bottom: .4rem;
+}
+.aster-sources button {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  max-width: min(100%, 18rem);
+  padding: .25rem .7rem;
+  border: 1px solid var(--ch-border-strong);
+  border-radius: 1rem;
+  background: var(--ch-surface);
+  color: var(--ch-text-strong);
+  font-size: .875rem;
+}
+.aster-sources span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.aster-send {
   background: var(--ch-accent);
   color: #16110c;
   font-size: 1.35rem;
@@ -338,6 +437,7 @@
 
 @media (max-width: 42rem) {
   .aster-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .aster-sidebar-resizer { display: none; }
   .aster-sidebar {
     flex-direction: row;
     flex-wrap: wrap;

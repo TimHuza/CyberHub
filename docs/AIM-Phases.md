@@ -9,9 +9,10 @@ Use this file as the starting point when opening a new chat for an AIM phase.
 
 ## Phase 2 - Progress Tracking and Command Library Integration
 
-- Connect `/ptm` to Progress Tracking Manager services for progress summaries and weak topics.
-- Connect `/cmd [category]` to a read-only Command Library Vault service.
-- Resolve whether `/dstrk` can read the daily streak directly. The architecture lists this command, while the project rules currently limit AIM's access to progress data to `/ptm`.
+- Connect `/ptm` to Progress Tracking Manager services for progress summaries, weak topics, and the current daily streak.
+- Use `/dstrk` to show only the current daily streak. Progress reads require an explicit `/ptm` or `/dstrk` command.
+- Use local Ollama for questions typed after `/ptm`. Keep the question and reply visible in the chat transcript and out of later model context.
+- Connect `/cmd [category]` to a read-only Command Library Vault service that lists matching categories and links to their saved entries.
 
 ## Phase 3 - Note and Folder Attachments
 

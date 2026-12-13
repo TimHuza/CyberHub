@@ -21,6 +21,59 @@
 
     scrollArea.scrollTop = scrollArea.scrollHeight;
 
+    const attach = document.getElementById("aster-attach");
+    const picker = document.getElementById("aster-picker");
+    const sources = document.getElementById("aster-sources");
+
+    // Move each folder with its contents, regardless of the order returned by Note Taker.
+    for (const folder of picker.querySelectorAll("details[data-parent]")) {
+        const parent = document.getElementById(`aster-folder-${folder.dataset.parent}`);
+        if (parent && !folder.contains(parent)) {
+            parent.append(folder);
+        }
+    }
+
+    const boxes = picker.querySelectorAll("input[type=checkbox]");
+    function showSources() {
+        sources.replaceChildren();
+        for (const box of boxes) {
+            if (!box.checked) {
+                continue;
+            }
+            const label = box.closest("label");
+            const name = label.querySelector("span").cloneNode(true);
+            const chip = document.createElement("button");
+            chip.type = "button";
+            chip.title = `Remove ${name.textContent}`;
+            chip.setAttribute("aria-label", chip.title);
+            chip.append(label.querySelector("i").cloneNode(true), name, "×");
+            chip.addEventListener("click", () => {
+                box.checked = false;
+                chip.remove();
+                attach.focus();
+            });
+            sources.append(chip);
+        }
+    }
+    showSources();
+
+    attach.addEventListener("click", () => {
+        for (const box of boxes) {
+            box.defaultChecked = box.checked;
+        }
+        picker.returnValue = "";
+        picker.showModal();
+    });
+    picker.addEventListener("close", () => {
+        if (picker.returnValue === "apply") {
+            showSources();
+        } else {
+            for (const box of boxes) {
+                box.checked = box.defaultChecked;
+            }
+        }
+    });
+
     function addChatOptions(row) {
         const button = optionsTemplate.content.firstElementChild.cloneNode(true);
         button.setAttribute("aria-label", `Actions for ${row.querySelector("a").textContent}`);
@@ -150,6 +203,119 @@
     chatNav.addEventListener("scroll", closeChatActions);
     window.addEventListener("resize", closeChatActions);
 
+    function setupSidebarResize() {
+        const sidebar = document.getElementById("aster-sidebar");
+        const handle = document.getElementById("aster-sidebar-resizer");
+        const layout = sidebar.parentElement;
+        const storageKey = "aster-sidebar-width";
+        const styles = getComputedStyle(layout);
+        const minimum = parseFloat(styles.getPropertyValue("--aster-sidebar-min"));
+        const maximum = parseFloat(styles.getPropertyValue("--aster-sidebar-max"));
+        const chatMinimum = parseFloat(styles.getPropertyValue("--aster-chat-min"));
+        let preferredWidth = parseFloat(styles.getPropertyValue("--aster-sidebar-width"));
+        let rem;
+        let availableMaximum;
+        let drag;
+
+        try {
+            const savedWidth = parseFloat(localStorage.getItem(storageKey));
+            if (Number.isFinite(savedWidth)) {
+                preferredWidth = Math.max(minimum, Math.min(maximum, savedWidth));
+                layout.style.setProperty("--aster-sidebar-width", `${preferredWidth}rem`);
+            }
+        } catch {
+            // Resizing still works when browser storage is disabled.
+        }
+
+        function saveWidth() {
+            try {
+                localStorage.setItem(storageKey, preferredWidth);
+            } catch {
+                // Keep the current width for this page.
+            }
+        }
+
+        function updateValue() {
+            const width = Math.min(preferredWidth, availableMaximum);
+            handle.setAttribute("aria-valuenow", width.toFixed(2));
+            handle.setAttribute("aria-valuetext", `${Math.round(width * rem)} pixels wide`);
+        }
+
+        function updateBounds() {
+            rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+            availableMaximum = Math.max(minimum, Math.min(maximum, layout.clientWidth / rem - chatMinimum));
+            handle.setAttribute("aria-valuemin", minimum);
+            handle.setAttribute("aria-valuemax", availableMaximum.toFixed(2));
+            updateValue();
+        }
+
+        function resizeTo(width) {
+            const boundedWidth = Math.max(minimum, Math.min(availableMaximum, width));
+            if (boundedWidth === Math.min(preferredWidth, availableMaximum)) {
+                return;
+            }
+            preferredWidth = boundedWidth;
+            layout.style.setProperty("--aster-sidebar-width", `${preferredWidth}rem`);
+            updateValue();
+            closeChatActions();
+        }
+
+        handle.addEventListener("pointerdown", (event) => {
+            if (event.button !== 0 || drag) {
+                return;
+            }
+            event.preventDefault();
+            handle.focus({ preventScroll: true });
+            handle.setPointerCapture(event.pointerId);
+            drag = {
+                pointerId: event.pointerId,
+                startX: event.clientX,
+                startWidth: Math.min(preferredWidth, availableMaximum),
+                previousPreference: preferredWidth,
+            };
+            layout.classList.add("is-resizing");
+        });
+
+        handle.addEventListener("pointermove", (event) => {
+            if (event.pointerId === drag?.pointerId) {
+                resizeTo(drag.startWidth + (event.clientX - drag.startX) / rem);
+            }
+        });
+
+        handle.addEventListener("lostpointercapture", (event) => {
+            if (event.pointerId !== drag?.pointerId) {
+                return;
+            }
+            if (preferredWidth !== drag.previousPreference) {
+                saveWidth();
+            }
+            drag = undefined;
+            layout.classList.remove("is-resizing");
+        });
+
+        handle.addEventListener("keydown", (event) => {
+            const width = Math.min(preferredWidth, availableMaximum);
+            const widths = {
+                ArrowLeft: width - 1,
+                ArrowRight: width + 1,
+                Home: minimum,
+                End: availableMaximum,
+            };
+            if (!Object.hasOwn(widths, event.key)) {
+                return;
+            }
+            event.preventDefault();
+            resizeTo(widths[event.key]);
+            saveWidth();
+        });
+
+        window.addEventListener("resize", updateBounds);
+        updateBounds();
+        handle.hidden = false;
+    }
+
+    setupSidebarResize();
+
     function selectChat(result) {
         const url = result.conversation_url;
         form.action = url;
@@ -274,6 +440,8 @@
         input.value = "";
         input.readOnly = true;
         send.disabled = true;
+        attach.disabled = true;
+        sources.inert = true;
         empty.hidden = true;
         thread.append(turn);
         status.textContent = "Aster is thinking.";
@@ -297,6 +465,10 @@
                 throw new Error(result.error || "Aster could not load a reply. Please try again.");
             }
             selectChat(result);
+            for (const box of boxes) {
+                box.checked = false;
+            }
+            sources.replaceChildren();
             thinking.remove();
             status.textContent = "";
             await revealReply(reply, result.reply_html);
@@ -313,6 +485,8 @@
             status.textContent = "";
             input.readOnly = false;
             send.disabled = false;
+            attach.disabled = false;
+            sources.inert = false;
         }
     });
 })();
