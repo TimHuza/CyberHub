@@ -27,15 +27,16 @@ def chat(request, conversation_id=None):
         if form.is_valid():
             question = form.cleaned_data["question"]
             try:
-                reply, include_in_context = services.get_reply(
+                reply = services.get_reply(
                     request.user, conversation, question,
                     source_notes=[
                         {"title": note.title, "content": note.content}
                         for note in form.cleaned_data["source_notes"]
                     ],
                 )
-                conversation = services.save_exchange(
-                    request.user, conversation, question, reply, include_in_context=include_in_context,
+                conversation, badge_slug = services.save_exchange(
+                    request.user, conversation, question, reply.text,
+                    include_in_context=reply.include_in_context, badge_command=reply.badge_command,
                 )
             except OllamaError as exc:
                 error, status = str(exc), 503
@@ -45,13 +46,16 @@ def chat(request, conversation_id=None):
             else:
                 url = reverse("mentor:conversation", args=[conversation.pk])
                 if wants_json:
-                    return JsonResponse({
-                        "reply_html": render_markdown(reply),
+                    data = {
+                        "reply_html": render_markdown(reply.text),
                         "conversation_url": url,
                         "conversation_title": conversation.title,
                         "rename_url": reverse("mentor:rename_conversation", args=[conversation.pk]),
                         "delete_url": reverse("mentor:delete_conversation", args=[conversation.pk]),
-                    })
+                    }
+                    if badge_slug:
+                        data["notification_url"] = reverse("badges:pending_notification", kwargs={"slug": badge_slug})
+                    return JsonResponse(data)
                 return redirect(url)
 
         elif wants_json or "question" not in form.errors:

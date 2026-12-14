@@ -11,11 +11,15 @@ class ActivityEvent(models.Model):
         QUIZ_IMPORTED = "quiz_imported", "Quiz imported"
         QUIZ_COMPLETED = "quiz_completed", "Quiz completed"
         TAB_VIEWED = "tab_viewed", "Command tab viewed"
+        COMMAND_DETAIL_OPENED = "command_detail_opened", "Command detail opened"
+        ASTER_COMMAND_COMPLETED = "aster_command_completed", "Aster command completed"
+        COMMAND_FAVORITE_MILESTONE = "command_favorite_milestone", "Command favorites milestone"
 
     class Source(models.TextChoices):
         NTT = "ntt", "Note Taker"
         QEF = "qef", "Quiz Exam Forge"
         CLV = "clv", "Command Library Vault"
+        AIM = "aim", "Aster"
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="activity_events")
     kind = models.CharField(max_length=30, choices=Kind.choices)
@@ -35,13 +39,23 @@ class ActivityEvent(models.Model):
 class BadgeAward(models.Model):
     """A permanent record of a badge earned by one user."""
 
+    class NotificationState(models.TextChoices):
+        PENDING = "pending", "Pending popup"
+        UNREAD = "unread", "Unread"
+        SEEN = "seen", "Seen"
+
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="badge_awards")
     badge_slug = models.SlugField()
     awarded_at = models.DateTimeField(auto_now_add=True)
+    notification_state = models.CharField(max_length=7, choices=NotificationState.choices, default=NotificationState.PENDING)
+    is_featured = models.BooleanField(default=False)
 
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["user", "badge_slug"], name="progress_unique_user_badge"),
+            models.UniqueConstraint(
+                fields=["user"], condition=models.Q(is_featured=True), name="progress_one_featured_badge"
+            ),
         ]
 
     def __str__(self) -> str:

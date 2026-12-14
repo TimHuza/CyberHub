@@ -9,6 +9,7 @@
 </header>
 
 <h2 class="clv-section-title">Commands</h2>
+<div id="clv-detail-csrf" hidden>{% csrf_token %}</div>
 
 {% for category in categories %}
   <section class="clv-category" aria-labelledby="category-{{ category.pk }}">
@@ -18,14 +19,28 @@
     <div class="clv-commands">
       {% for command in category.commands.all %}
         <div class="clv-row">
+          <div class="clv-row-actions">
+            {% if command.has_details %}
+              {# The star is a separate button, so it never expands command details. #}
+              <button class="clv-row-head" type="button" data-bs-toggle="collapse" data-bs-target="#command-{{ command.pk }}" aria-expanded="false" aria-controls="command-{{ command.pk }}">
+                <span class="clv-cmd-cell"><code class="clv-cmd">{{ command.name }}</code></span>
+                <span class="clv-desc-cell">{{ command.description }}</span>
+                <i class="fa-solid fa-chevron-down clv-chevron" aria-hidden="true"></i>
+              </button>
+            {% else %}
+              <div class="clv-row-head">
+                <span class="clv-cmd-cell"><code class="clv-cmd">{{ command.name }}</code></span>
+                <span class="clv-desc-cell">{{ command.description }}</span>
+              </div>
+            {% endif %}
+            {% if command.pk in favorite_ids %}
+              {% include "commands/_favorite_button.html" with saved=True source="tab" %}
+            {% else %}
+              {% include "commands/_favorite_button.html" with saved=False source="tab" %}
+            {% endif %}
+          </div>
           {% if command.has_details %}
-            {# Bootstrap's collapse opens the details below; aria-expanded tells screen readers. #}
-            <button class="clv-row-head" type="button" data-bs-toggle="collapse" data-bs-target="#command-{{ command.pk }}" aria-expanded="false" aria-controls="command-{{ command.pk }}">
-              <span class="clv-cmd-cell"><code class="clv-cmd">{{ command.name }}</code></span>
-              <span class="clv-desc-cell">{{ command.description }}</span>
-              <i class="fa-solid fa-chevron-down clv-chevron" aria-hidden="true"></i>
-            </button>
-            <div class="collapse" id="command-{{ command.pk }}">
+            <div class="collapse" id="command-{{ command.pk }}" data-detail-open-url="{% url 'commands:command_detail_opened' command.pk %}">
               <div class="clv-details">
                 {% if command.syntax %}
                   <h4 class="clv-details-label">Syntax</h4>
@@ -40,11 +55,6 @@
                   <div class="ch-markdown">{{ command.examples_html }}</div>
                 {% endif %}
               </div>
-            </div>
-          {% else %}
-            <div class="clv-row-head">
-              <span class="clv-cmd-cell"><code class="clv-cmd">{{ command.name }}</code></span>
-              <span class="clv-desc-cell">{{ command.description }}</span>
             </div>
           {% endif %}
         </div>

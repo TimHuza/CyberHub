@@ -472,6 +472,9 @@
             thinking.remove();
             status.textContent = "";
             await revealReply(reply, result.reply_html);
+            if (result.notification_url) {
+                document.dispatchEvent(new CustomEvent("badge:earned", { detail: { url: result.notification_url } }));
+            }
         } catch (problem) {
             question.remove();
             answer.remove();

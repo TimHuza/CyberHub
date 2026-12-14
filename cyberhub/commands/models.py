@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 
 # CLV is one shared reference library: no user field. Content is added only
@@ -54,5 +55,26 @@ class Command(models.Model):
             models.UniqueConstraint(fields=["category", "name"], name="unique_command_name_in_category"),
         ]
 
+    @property
+    def has_details(self) -> bool:
+        return bool(self.syntax or self.parameters or self.examples)
+
     def __str__(self) -> str:
         return self.name
+
+
+class CommandFavorite(models.Model):
+    """A user's saved shortcut to a shared command."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="command_favorites")
+    command = models.ForeignKey(Command, on_delete=models.CASCADE, related_name="favorites")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["user", "command"], name="commands_unique_user_favorite"),
+        ]
+
+    def __str__(self) -> str:
+        return f"Command {self.command_id} (user {self.user_id})"

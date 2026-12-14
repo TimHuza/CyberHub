@@ -1,8 +1,9 @@
-from django.db import IntegrityError
+from django.contrib.auth import get_user_model
+from django.db import IntegrityError, transaction
 from django.db.models import RestrictedError
 from django.test import TestCase
 
-from commands.models import Category, Command, Tab
+from commands.models import Category, Command, CommandFavorite, Tab
 
 
 class CommandModelTestCase(TestCase):
@@ -72,3 +73,17 @@ class OrderingTests(CommandModelTestCase):
         Command.objects.create(category=self.category, name="arp", description="Show ARP table.")
         names = list(self.category.commands.values_list("name", flat=True))
         self.assertEqual(names, ["arp", "ping"])
+
+
+class CommandFavoriteModelTests(CommandModelTestCase):
+    def test_each_user_can_favorite_the_same_command_once(self):
+        user_model = get_user_model()
+        alice = user_model.objects.create_user(username="alice")
+        bob = user_model.objects.create_user(username="bob")
+        CommandFavorite.objects.create(user=alice, command=self.command)
+        CommandFavorite.objects.create(user=bob, command=self.command)
+
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            CommandFavorite.objects.create(user=alice, command=self.command)
+
+        self.assertEqual(CommandFavorite.objects.filter(command=self.command).count(), 2)

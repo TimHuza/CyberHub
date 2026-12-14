@@ -3,6 +3,7 @@
 Statistics are always computed from the event log, never stored, so they can't drift out of sync.
 """
 from collections import Counter
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from django.db import transaction
@@ -15,6 +16,12 @@ from progress.study_badges import STREAK_KINDS, award_study_badges, get_study_da
 
 # A topic whose average score is below this percent counts as "needs more study".
 WEAK_TOPIC_PERCENT = 70
+
+ASTER_COMMAND_BADGES = {
+    "/getasterbdg": "aster-insider",
+    "/feynman": "teach-it-back",
+}
+_BADGES_BY_SLUG = {badge.slug: badge for badge in BADGE_CATALOG}
 
 # ---------- Recording ----------
 
@@ -33,15 +40,19 @@ def record_event(user, kind: str, source: str, data: dict | None = None, occurre
     event = ActivityEvent(user=user, kind=kind, source=source, data=data or {})
     if occurred_at is not None:
         event.occurred_at = occurred_at
-    if kind not in STREAK_KINDS:
+    is_command_open = kind == ActivityEvent.Kind.COMMAND_DETAIL_OPENED and source == ActivityEvent.Source.CLV
+    if kind not in STREAK_KINDS and not is_command_open:
         event.save()
         return event
 
     with transaction.atomic():
         event.save()
-        if kind == ActivityEvent.Kind.QUIZ_COMPLETED and source == ActivityEvent.Source.QEF:
-            award_quiz_badges(event.user_id)
-        award_study_badges(event.user_id)
+        if is_command_open:
+            _award_vault_explorer(event.user_id)
+        else:
+            if kind == ActivityEvent.Kind.QUIZ_COMPLETED and source == ActivityEvent.Source.QEF:
+                award_quiz_badges(event.user_id)
+            award_study_badges(event.user_id)
     return event
 
 
@@ -57,6 +68,51 @@ def record_event_once(user, kind: str, source: str, data: dict, occurred_at: dat
     return True
 
 
+def _award_vault_explorer(user_id: int) -> None:
+    awards = BadgeAward.objects.filter(user_id=user_id, badge_slug="vault-explorer")
+    if awards.exists():
+        return
+
+    opened_tabs = (
+        ActivityEvent.objects.filter(
+            user_id=user_id, kind=ActivityEvent.Kind.COMMAND_DETAIL_OPENED, source=ActivityEvent.Source.CLV
+        )
+        .order_by()
+        .values_list("data__tab_id", flat=True)
+    )
+    distinct_tabs = {tab_id for tab_id in opened_tabs if type(tab_id) is int and tab_id > 0}
+    if len(distinct_tabs) >= 3:
+        awards.get_or_create(user_id=user_id, badge_slug="vault-explorer")
+
+
+@transaction.atomic
+def record_aster_badge_command(user, command: str) -> str | None:
+    """Record a successful badge command and return the slug if its popup is pending."""
+    slug = ASTER_COMMAND_BADGES.get(command)
+    if slug is None:
+        return None
+
+    record_event(user, ActivityEvent.Kind.ASTER_COMMAND_COMPLETED, ActivityEvent.Source.AIM, data={"command": command})
+    award, _ = BadgeAward.objects.get_or_create(user=user, badge_slug=slug)
+    return slug if award.notification_state == BadgeAward.NotificationState.PENDING else None
+
+
+@transaction.atomic
+def record_command_favorite_milestone(user, favorite_count: int) -> str | None:
+    """Award Quick Reference from the current count reported by the Command Library."""
+    if favorite_count < 5:
+        return None
+
+    slug = "quick-reference"
+    award, created = BadgeAward.objects.get_or_create(user=user, badge_slug=slug)
+    if created:
+        record_event(
+            user, ActivityEvent.Kind.COMMAND_FAVORITE_MILESTONE, ActivityEvent.Source.CLV,
+            data={"favorite_count": favorite_count},
+        )
+    return slug if award.notification_state == BadgeAward.NotificationState.PENDING else None
+
+
 # ---------- Queries ----------
 
 def get_badge_catalog() -> tuple[BadgeDefinition, ...]:
@@ -67,6 +123,85 @@ def get_badge_catalog() -> tuple[BadgeDefinition, ...]:
 def get_earned_badge_slugs(user) -> set[str]:
     """Return the IDs of badges awarded to this user."""
     return set(BadgeAward.objects.filter(user=user).values_list("badge_slug", flat=True))
+
+
+def get_earned_badge_percent(user) -> int:
+    earned = get_earned_badge_slugs(user) & _BADGES_BY_SLUG.keys()
+    return _percent(len(earned), len(BADGE_CATALOG)) or 0
+
+
+@dataclass(frozen=True)
+class EarnedBadge:
+    badge: BadgeDefinition
+    is_featured: bool
+
+
+def get_earned_badge(user, slug: str) -> EarnedBadge | None:
+    badge = _BADGES_BY_SLUG.get(slug)
+    if badge is None:
+        return None
+
+    featured = BadgeAward.objects.filter(user=user, badge_slug=slug).values_list("is_featured", flat=True).first()
+    return EarnedBadge(badge, featured) if featured is not None else None
+
+
+def get_featured_badge(user) -> BadgeDefinition | None:
+    slug = BadgeAward.objects.filter(user=user, is_featured=True).values_list("badge_slug", flat=True).first()
+    return _BADGES_BY_SLUG.get(slug) if slug is not None else None
+
+
+@transaction.atomic
+def set_featured_badge(user, slug: str) -> bool:
+    """Feature an earned badge and return False if this user has no matching award."""
+    if slug not in _BADGES_BY_SLUG:
+        return False
+
+    awards = BadgeAward.objects.filter(user=user)
+    # Clear the old selection first so the unique constraint holds during a switch.
+    awards.filter(is_featured=True).exclude(badge_slug=slug).update(is_featured=False)
+    if not awards.filter(badge_slug=slug).update(is_featured=True):
+        transaction.set_rollback(True)
+        return False
+    return True
+
+
+@dataclass(frozen=True)
+class BadgeNotification:
+    award_id: int
+    badge: BadgeDefinition
+    pending: bool
+
+
+def get_badge_notifications(user) -> tuple[BadgeNotification, ...]:
+    """Return the user's unseen awards, oldest first."""
+    unseen = (
+        BadgeAward.objects.filter(user=user, badge_slug__in=_BADGES_BY_SLUG)
+        .exclude(notification_state=BadgeAward.NotificationState.SEEN)
+        .order_by("awarded_at", "pk")
+        .values_list("pk", "badge_slug", "notification_state")
+    )
+    return tuple(
+        BadgeNotification(award_id, _BADGES_BY_SLUG[slug], state == BadgeAward.NotificationState.PENDING)
+        for award_id, slug, state in unseen
+    )
+
+
+def get_pending_badge_notification(user, slug: str) -> BadgeNotification | None:
+    return next((item for item in get_badge_notifications(user) if item.pending and item.badge.slug == slug), None)
+
+
+def dismiss_badge_notification(user, award_id: int) -> None:
+    BadgeAward.objects.filter(
+        user=user, pk=award_id, notification_state=BadgeAward.NotificationState.PENDING
+    ).update(notification_state=BadgeAward.NotificationState.UNREAD)
+
+
+def mark_badge_notifications_seen(user, award_ids: list[int]) -> None:
+    (
+        BadgeAward.objects.filter(user=user, pk__in=award_ids)
+        .exclude(notification_state=BadgeAward.NotificationState.SEEN)
+        .update(notification_state=BadgeAward.NotificationState.SEEN)
+    )
 
 
 def _percent(part: int, whole: int) -> int | None:

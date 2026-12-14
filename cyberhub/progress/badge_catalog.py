@@ -23,8 +23,8 @@ BADGE_CATALOG = (
     BadgeDefinition(
         "aster-insider",
         "Aster Insider",
-        "You discovered one of Aster’s hidden features.",
-        "Successfully complete any registered Aster slash command, including /help, and save the exchange.",
+        "You figured out Aster’s special command.",
+        "Find and use Aster’s hidden badge command /get...",
     ),
     BadgeDefinition(
         "clean-sweep",
@@ -49,13 +49,13 @@ BADGE_CATALOG = (
         "quick-reference",
         "Quick Reference",
         "You built a shortlist of commands worth keeping handy.",
-        "Have 5 distinct commands favorited at the same time. Available when command favorites launch.",
+        "Have 5 distinct commands favorited at the same time.",
     ),
     BadgeDefinition(
         "teach-it-back",
         "Teach It Back",
         "You practiced explaining a concept in your own words.",
-        "Receive and save successful feedback from /feynman. The same exchange can also earn Aster Insider.",
+        "Receive and save successful feedback from /feynman.",
     ),
     BadgeDefinition(
         "unbroken-orbit",

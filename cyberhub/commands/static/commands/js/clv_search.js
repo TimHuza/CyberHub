@@ -4,8 +4,41 @@
 // 2. On a tab page, a link ending in #command-<pk> scrolls to that command and opens it.
 document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll(".clv-search").forEach(setupSearch);
+  trackDetailOpens();
   openCommandFromLink();
 });
+
+function trackDetailOpens() {
+  const token = document.querySelector("#clv-detail-csrf [name=csrfmiddlewaretoken]");
+  if (!token) return;
+
+  document.querySelectorAll("[data-detail-open-url]").forEach((panel) => {
+    let sent = false;
+    panel.addEventListener("shown.bs.collapse", async (event) => {
+      if (event.target !== panel || sent) return;
+
+      sent = true;
+      try {
+        const response = await fetch(panel.dataset.detailOpenUrl, {
+          method: "POST",
+          headers: { "X-CSRFToken": token.value },
+          keepalive: true,
+        });
+        if (!response.ok || response.redirected) {
+          sent = false;
+          return;
+        }
+        if (response.status === 204) return;
+
+        const result = await response.json();
+        document.dispatchEvent(new CustomEvent("badge:earned", { detail: { url: result.notification_url } }));
+      } catch {
+        // Let a later open retry without interrupting the command panel.
+        sent = false;
+      }
+    });
+  });
+}
 
 function setupSearch(form) {
   const dataElement = document.getElementById(form.dataset.source);
