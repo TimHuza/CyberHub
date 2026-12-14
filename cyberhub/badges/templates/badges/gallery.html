@@ -4,7 +4,7 @@
 {% block title %}Badges{% endblock %}
 
 {% block extra_head %}
-<link rel="stylesheet" href="{% static 'badges/gallery.css' %}">
+<link rel="stylesheet" href="{% static 'badges/gallery.css' %}?v=2">
 {% endblock %}
 
 {% block content %}
@@ -43,5 +43,17 @@
       </article>
     </li>
   {% endfor %}
+  <li class="col">
+    <article class="ch-panel badge-gallery-placeholder h-100 p-4">
+      <div class="badge-gallery-placeholder-tile d-grid mx-auto mb-3 fs-3 fw-semibold" aria-hidden="true">TBA</div>
+      <h2 class="h5">TBA</h2>
+      <p class="small fw-semibold mb-3">Coming soon</p>
+      <p class="mb-2">Upcoming</p>
+      <ul class="badge-gallery-upcoming text-body-secondary ps-3 mb-0">
+        <li>More badges to achieve</li>
+        <li>New study challenges</li>
+      </ul>
+    </article>
+  </li>
 </ul>
 {% endblock %}

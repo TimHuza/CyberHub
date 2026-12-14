@@ -7,3 +7,21 @@
 .badge-gallery-image-locked {
   filter: grayscale(1);
 }
+
+.ch-panel.badge-gallery-placeholder,
+.badge-gallery-placeholder-tile {
+  border: 2px dashed var(--ch-border-strong);
+}
+
+.badge-gallery-placeholder-tile {
+  width: 100%;
+  max-width: 11rem;
+  aspect-ratio: 1;
+  place-items: center;
+  background: var(--ch-surface-2);
+  border-radius: 50%;
+}
+
+.badge-gallery-upcoming {
+  list-style-type: circle;
+}
