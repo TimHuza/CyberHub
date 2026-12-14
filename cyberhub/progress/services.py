@@ -5,16 +5,16 @@ Statistics are always computed from the event log, never stored, so they can't d
 from collections import Counter
 from datetime import date, datetime, timedelta
 
+from django.db import transaction
 from django.utils import timezone
 
-from progress.models import ActivityEvent
+from progress.badge_catalog import BADGE_CATALOG, BadgeDefinition
+from progress.models import ActivityEvent, BadgeAward
+from progress.quiz_badges import award_quiz_badges
+from progress.study_badges import STREAK_KINDS, award_study_badges, get_study_days
 
 # A topic whose average score is below this percent counts as "needs more study".
 WEAK_TOPIC_PERCENT = 70
-
-# Activity that keeps a day streak going. Just opening a page (tab_viewed) is too weak a sign of studying.
-STREAK_KINDS = [ActivityEvent.Kind.NOTE_CREATED, ActivityEvent.Kind.QUIZ_IMPORTED, ActivityEvent.Kind.QUIZ_COMPLETED]
-
 
 # ---------- Recording ----------
 
@@ -33,7 +33,15 @@ def record_event(user, kind: str, source: str, data: dict | None = None, occurre
     event = ActivityEvent(user=user, kind=kind, source=source, data=data or {})
     if occurred_at is not None:
         event.occurred_at = occurred_at
-    event.save()
+    if kind not in STREAK_KINDS:
+        event.save()
+        return event
+
+    with transaction.atomic():
+        event.save()
+        if kind == ActivityEvent.Kind.QUIZ_COMPLETED and source == ActivityEvent.Source.QEF:
+            award_quiz_badges(event.user_id)
+        award_study_badges(event.user_id)
     return event
 
 
@@ -50,6 +58,16 @@ def record_event_once(user, kind: str, source: str, data: dict, occurred_at: dat
 
 
 # ---------- Queries ----------
+
+def get_badge_catalog() -> tuple[BadgeDefinition, ...]:
+    """Return the badge definitions shared by all users."""
+    return BADGE_CATALOG
+
+
+def get_earned_badge_slugs(user) -> set[str]:
+    """Return the IDs of badges awarded to this user."""
+    return set(BadgeAward.objects.filter(user=user).values_list("badge_slug", flat=True))
+
 
 def _percent(part: int, whole: int) -> int | None:
     """Whole-number percent, or None when there is nothing to measure (avoids a misleading 0%)."""
@@ -142,9 +160,8 @@ def get_day_streak(user, today: date | None = None) -> int:
     Counting from yesterday means the streak doesn't drop to 0 every morning, only after a missed day.
     Days are in the project's TIME_ZONE setting.
     """
-    today = today or timezone.localdate()
-    timestamps = ActivityEvent.objects.filter(user=user, kind__in=STREAK_KINDS).values_list("occurred_at", flat=True)
-    active_days = {timezone.localdate(moment) for moment in timestamps}
+    today = today or timezone.localdate(timezone=timezone.get_default_timezone())
+    active_days = get_study_days(user.pk)
 
     day = today if today in active_days else today - timedelta(days=1)
     streak = 0

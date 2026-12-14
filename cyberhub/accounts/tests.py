@@ -1,6 +1,9 @@
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import Client, TestCase
 from django.urls import reverse
+
+from notes import services as notes_services
+from progress import services as progress_services
 
 User = get_user_model()
 
@@ -11,7 +14,12 @@ class UserModelTests(TestCase):
 
 
 class SignUpTests(TestCase):
-    valid_data = {"username": "newuser", "password1": "a-long-test-password", "password2": "a-long-test-password"}
+    valid_data = {
+        "username": "newuser",
+        "display_name": "Tim",
+        "password1": "a-long-test-password",
+        "password2": "a-long-test-password",
+    }
 
     def test_signup_page_links_to_login(self):
         response = self.client.get(reverse("accounts:signup"))
@@ -24,7 +32,40 @@ class SignUpTests(TestCase):
 
         self.assertRedirects(response, reverse("core:home"))
         user = User.objects.get(username="newuser")
+        self.assertEqual(user.display_name, "Tim")
         self.assertEqual(self.client.session["_auth_user_id"], str(user.pk))
+
+    def test_name_is_shown_in_dashboard_and_account_menu(self):
+        response = self.client.post(reverse("accounts:signup"), self.valid_data, follow=True)
+
+        self.assertContains(response, "<h1>Welcome Tim</h1>")
+        self.assertContains(response, 'aria-label="Account menu for Tim"')
+        self.assertContains(response, '<span class="d-none d-sm-inline">Tim</span>')
+
+    def test_legacy_account_uses_saved_profile_name(self):
+        user = User.objects.create_user(username="olduser", first_name="Tim")
+        self.client.force_login(user)
+
+        response = self.client.get(reverse("core:home"))
+
+        self.assertContains(response, "<h1>Welcome Tim</h1>")
+
+    def test_case_variant_usernames_and_shared_names_are_allowed(self):
+        User.objects.create_user(username="Tim", display_name="Tim")
+        for username in ("tim", "TiM", "tiM", "tim-2_s"):
+            with self.subTest(username=username):
+                response = Client().post(reverse("accounts:signup"), {**self.valid_data, "username": username})
+
+                self.assertRedirects(response, reverse("core:home"))
+                self.assertTrue(User.objects.filter(username=username, display_name="Tim").exists())
+
+    def test_name_must_be_one_capitalized_word(self):
+        for name in ("", "tim", "Tim Smith", "Tim-Smith", "Tim_Smith", " Tim", "Tim2"):
+            with self.subTest(name=name):
+                response = self.client.post(reverse("accounts:signup"), {**self.valid_data, "display_name": name})
+
+                self.assertIn("display_name", response.context["form"].errors)
+                self.assertFalse(User.objects.filter(username="newuser").exists())
 
     def test_password_is_stored_hashed(self):
         self.client.post(reverse("accounts:signup"), self.valid_data)
@@ -46,10 +87,11 @@ class SignUpTests(TestCase):
         response = self.client.post(reverse("accounts:signup"), self.valid_data)
 
         self.assertEqual(response.status_code, 200)
+        self.assertIn("username", response.context["form"].errors)
         self.assertEqual(User.objects.filter(username="newuser").count(), 1)
 
     def test_weak_password_is_rejected(self):
-        data = {"username": "newuser", "password1": "12345", "password2": "12345"}
+        data = {**self.valid_data, "password1": "12345", "password2": "12345"}
 
         response = self.client.post(reverse("accounts:signup"), data)
 
@@ -95,6 +137,23 @@ class LoginLogoutTests(TestCase):
         response = self.client.post(reverse("accounts:login"), {"username": "tim", "password": "a-long-test-password"})
 
         self.assertRedirects(response, reverse("core:home"))
+
+    def test_login_requires_exact_username_and_does_not_accept_name_or_email(self):
+        user = User.objects.create_user(
+            username="Tim", display_name="Timothy", email="tim@example.com", password="another-test-password"
+        )
+        url = reverse("accounts:login")
+        for username in ("tim", "TIM", user.display_name, user.email):
+            with self.subTest(username=username):
+                response = self.client.post(url, {"username": username, "password": "another-test-password"})
+
+                self.assertContains(response, "Wrong username or password.")
+                self.assertNotIn("_auth_user_id", self.client.session)
+
+        response = self.client.post(url, {"username": "Tim", "password": "another-test-password"})
+
+        self.assertRedirects(response, reverse("core:home"))
+        self.assertEqual(self.client.session["_auth_user_id"], str(user.pk))
 
     def test_wrong_password_shows_error(self):
         response = self.client.post(reverse("accounts:login"), {"username": "tim", "password": "wrong"})
@@ -262,7 +321,7 @@ class ProfilePageTests(TestCase):
         self.client.force_login(self.user)
 
     def post(self, **changes):
-        data = {"first_name": "", "username": "tim", "email": "old@example.com"}
+        data = {"display_name": "Tim", "username": "tim", "email": "old@example.com"}
         return self.client.post(self.url, {**data, **changes})
 
     def test_anonymous_user_is_redirected(self):
@@ -297,11 +356,18 @@ class ProfilePageTests(TestCase):
         self.assertContains(response, f'<a class="dropdown-item" href="{self.url}">Profile</a>')
 
     def test_saves_name_username_and_email(self):
-        response = self.post(first_name="Tim", username="timnew", email="new@example.com")
+        response = self.post(display_name="Tim", username="timnew", email="new@example.com")
 
         self.assertRedirects(response, self.url)
         self.user.refresh_from_db()
-        self.assertEqual((self.user.first_name, self.user.username, self.user.email), ("Tim", "timnew", "new@example.com"))
+        self.assertEqual((self.user.display_name, self.user.username, self.user.email), ("Tim", "timnew", "new@example.com"))
+
+    def test_invalid_name_is_rejected(self):
+        response = self.post(display_name="Tim-Smith")
+
+        self.assertIn("display_name", response.context["form"].errors)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.display_name, "")
 
     def test_blank_username_keeps_current(self):
         self.post(username="")
@@ -322,14 +388,23 @@ class ProfilePageTests(TestCase):
         self.user.refresh_from_db()
         self.assertEqual(self.user.email, "old@example.com")
 
-    def test_duplicate_username_is_rejected_ignoring_case(self):
+    def test_duplicate_username_is_rejected(self):
         User.objects.create_user(username="other", password=self.password)
 
-        response = self.post(username="OTHER")
+        response = self.post(username="other")
 
         self.assertContains(response, "A user with that username already exists.")
         self.user.refresh_from_db()
         self.assertEqual(self.user.username, "tim")
+
+    def test_username_with_different_case_from_another_user_is_allowed(self):
+        User.objects.create_user(username="other", password=self.password)
+
+        response = self.post(username="OTHER")
+
+        self.assertRedirects(response, self.url)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.username, "OTHER")
 
     def test_cannot_grant_admin_rights(self):
         self.post(is_staff="on", is_superuser="on")
@@ -341,16 +416,87 @@ class ProfilePageTests(TestCase):
     def test_only_own_account_changes(self):
         other = User.objects.create_user(username="other", password=self.password, email="other@example.com")
 
-        self.post(first_name="Changed", id=other.pk)
+        self.post(display_name="Changed", id=other.pk)
 
         other.refresh_from_db()
-        self.assertEqual(other.first_name, "")
+        self.assertEqual(other.display_name, "")
 
     def test_password_sent_to_profile_is_ignored(self):
         self.post(old_password=self.password, new_password1="another-strong-passphrase-42", new_password2="another-strong-passphrase-42")
 
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password(self.password))
+
+
+class DeleteAccountTests(TestCase):
+    password = " a-long-test-password "
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="tim", password=self.password)
+        self.url = reverse("accounts:profile_delete")
+        self.client.force_login(self.user)
+
+    def test_profile_links_to_confirmation(self):
+        self.assertContains(
+            self.client.get(reverse("accounts:profile")), f'href="{self.url}">Delete account</a>'
+        )
+
+        response = self.client.get(self.url)
+
+        self.assertContains(response, "Permanently delete account")
+        self.assertContains(response, 'type="password"')
+        self.assertTrue(User.objects.filter(pk=self.user.pk).exists())
+
+    def test_anonymous_requests_cannot_delete_an_account(self):
+        self.client.logout()
+
+        response = self.client.post(self.url, {"password": self.password})
+
+        self.assertRedirects(response, f'{reverse("accounts:signup")}?next={self.url}')
+        self.assertTrue(User.objects.filter(pk=self.user.pk).exists())
+
+    def test_wrong_password_leaves_account_and_session_intact(self):
+        response = self.client.post(self.url, {"password": "wrong-account-password"})
+
+        self.assertContains(response, "Your current password is incorrect.")
+        self.assertNotContains(response, "wrong-account-password")
+        self.assertTrue(User.objects.filter(pk=self.user.pk).exists())
+        self.assertEqual(self.client.session["_auth_user_id"], str(self.user.pk))
+
+    def test_post_without_csrf_token_is_rejected(self):
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.user)
+
+        response = client.post(self.url, {"password": self.password})
+
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(User.objects.filter(pk=self.user.pk).exists())
+
+    def test_confirmed_deletion_removes_only_the_signed_in_account_and_its_data(self):
+        other_user = User.objects.create_user(username="other", password=self.password)
+        other_client = Client()
+        other_client.force_login(other_user)
+        folder_create = reverse("notes:folder_create")
+        other_client.post(folder_create, {"name": "Keep this"})
+
+        self.client.post(folder_create, {"name": "Study"})
+        folder = notes_services.get_folders(self.user).get(name="Study")
+        self.client.post(reverse("notes:subfolder_create", args=[folder.pk]), {"name": "Networking"})
+        subfolder = notes_services.get_folders(self.user).get(name="Networking")
+        self.client.post(reverse("notes:note_create", args=[subfolder.pk]), {"title": "Subnetting"})
+        note = notes_services.get_notes(self.user, folder_ids=[folder.pk]).get()
+        self.assertEqual(progress_services.get_summary(self.user)["notes_created"], 1)
+
+        response = self.client.post(self.url, {"password": self.password, "user_id": other_user.pk})
+
+        self.assertRedirects(response, reverse("accounts:login"))
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertFalse(User.objects.filter(pk=self.user.pk).exists())
+        self.assertFalse(notes_services.get_folders(self.user).exists())
+        self.assertFalse(notes_services.get_notes(self.user, note_ids=[note.pk]).exists())
+        self.assertEqual(progress_services.get_summary(self.user)["notes_created"], 0)
+        self.assertTrue(User.objects.filter(pk=other_user.pk).exists())
+        self.assertTrue(notes_services.get_folders(other_user).filter(name="Keep this").exists())
 
 
 class ProfilePasswordTests(TestCase):

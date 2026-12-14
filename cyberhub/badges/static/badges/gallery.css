@@ -1,0 +1,9 @@
+.badge-gallery-image {
+  width: 100%;
+  max-width: 11rem;
+  height: auto;
+}
+
+.badge-gallery-image-locked {
+  filter: grayscale(1);
+}

@@ -30,3 +30,19 @@ class ActivityEvent(models.Model):
 
     def __str__(self) -> str:
         return f"{self.get_kind_display()} ({self.occurred_at:%Y-%m-%d})"
+
+
+class BadgeAward(models.Model):
+    """A permanent record of a badge earned by one user."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="badge_awards")
+    badge_slug = models.SlugField()
+    awarded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["user", "badge_slug"], name="progress_unique_user_badge"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.badge_slug} (user {self.user_id})"

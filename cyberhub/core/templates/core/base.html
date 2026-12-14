@@ -40,12 +40,14 @@
            href="{% url 'core:home' %}">
           <i class="fa-solid fa-house"></i> Dashboard
         </a>
-        <a class="ch-nav-link {% if request.resolver_match.app_name == 'notes' %}active{% endif %}" href="{% url 'notes:list' %}"><i class="fa-solid fa-note-sticky"></i> Notes</a>
-        {# Disabled until each component exists. #}
-        <a class="ch-nav-link {% if request.resolver_match.app_name == 'quizzes' %}active{% endif %}" href="{% url 'quizzes:home' %}"><i class="fa-solid fa-clipboard-question"></i> Quizzes</a>
-        <a class="ch-nav-link {% if request.resolver_match.app_name == 'commands' %}active{% endif %}" href="{% url 'commands:library' %}"><i class="fa-solid fa-terminal"></i> Commands</a>
+        {% if request.resolver_match.view_name != 'core:home' and request.resolver_match.app_name != 'badges' and request.resolver_match.app_name != 'progress' %}
+          <a class="ch-nav-link {% if request.resolver_match.app_name == 'notes' %}active{% endif %}" href="{% url 'notes:list' %}"><i class="fa-solid fa-note-sticky"></i> Notes</a>
+          <a class="ch-nav-link {% if request.resolver_match.app_name == 'quizzes' %}active{% endif %}" href="{% url 'quizzes:home' %}"><i class="fa-solid fa-clipboard-question"></i> Quizzes</a>
+        {% endif %}
         <a class="ch-nav-link {% if request.resolver_match.app_name == 'mentor' %}active{% endif %}" href="{% url 'mentor:chat' %}"><i class="fa-solid fa-robot"></i> Aster</a>
-        <a class="ch-nav-link disabled" aria-disabled="true"><i class="fa-solid fa-chart-line"></i> Progress</a>
+        <a class="ch-nav-link {% if request.resolver_match.app_name == 'badges' %}active{% endif %}" href="{% url 'badges:gallery' %}"{% if request.resolver_match.app_name == 'badges' %} aria-current="page"{% endif %}><i class="fa-solid fa-award" aria-hidden="true"></i> Badges</a>
+        <a class="ch-nav-link {% if request.resolver_match.app_name == 'progress' %}active{% endif %}" href="{% url 'progress:dashboard' %}"{% if request.resolver_match.app_name == 'progress' %} aria-current="page"{% endif %}><i class="fa-solid fa-chart-line" aria-hidden="true"></i> Progress</a>
+        <a class="ch-nav-link {% if request.resolver_match.app_name == 'commands' %}active{% endif %}" href="{% url 'commands:library' %}"><i class="fa-solid fa-terminal"></i> Commands</a>
       </nav>
       {% endblock %}
     </aside>
@@ -76,9 +78,9 @@
             <span class="ch-topbar-divider" aria-hidden="true"></span>
             <div class="dropdown">
               {# One button holds the icon and name, so clicking either opens the menu. #}
-              <button class="ch-user dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Account menu for {{ user.username }}">
+              <button class="ch-user dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Account menu for {{ user.account_name }}">
                 <i class="fa-regular fa-circle-user"></i>
-                <span class="d-none d-sm-inline">{{ user.username }}</span>
+                <span class="d-none d-sm-inline">{{ user.account_name }}</span>
               </button>
               <ul class="dropdown-menu dropdown-menu-end ch-user-menu">
                 <li><a class="dropdown-item" href="{% url 'accounts:profile' %}">Profile</a></li>

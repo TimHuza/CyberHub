@@ -98,12 +98,14 @@ notes = notes_services.get_notes(user, folder_ids=[3])
 
 **Loose-coupling rules**
 1. **Read services return plain data, not model objects** (e.g. a `NoteData` dataclass). Callers cannot accidentally `save()` — "read-only" is enforced by code.
-2. **Dependencies point one way.** PTM has no component dependencies. NTT and QEF call PTM. QEF calls NTT, and Aster will use the same NTT read services when note attachments are available. Aster reads CLV only through `/cmd` and reads PTM only through `/ptm` or `/dstrk`. `/dstrk` reads only the current streak. No component calls AIM.
+2. **Dependencies point one way.** PTM has no component dependencies. NTT, QEF, and CLV report activity to PTM, and Aster will report successful slash commands for badges. QEF calls NTT, and Aster will use the same NTT read services when note attachments are available. Aster reads CLV only through `/cmd` and reads PTM only through `/ptm` or `/dstrk`. `/dstrk` reads only the current streak. No component calls AIM.
 
 ```mermaid
 flowchart LR
     NTT -->|record_event| PTM
     QEF -->|record_event| PTM
+    CLV -->|record_event| PTM
+    AIM -.->|planned badge events| PTM
     QEF -->|get_notes / list_folders| NTT
     AIM -.->|planned note attachments| NTT
     AIM -.->|/ptm or /dstrk| PTM
@@ -255,31 +257,36 @@ erDiagram
 
 #### Badges
 
-PTM uses each user's recorded activity to check badge goals. A badge unlocks automatically when the user meets its goal. For example, a badge for **Create 5 notes** unlocks when PTM has recorded five note creations for that user.
+PTM owns the catalog of 10 badges, each with a stable ID. PTM evaluates each user's recorded activity and unlocks badges automatically. Each user can earn a badge once, and awards are permanent. The featured badge is a single per-user selection from that user's earned badges.
+
+At launch, run a repeatable check against reliable existing note and quiz activity, including historical study streaks. Command detail opens and successful Aster commands require newly recorded events because existing tab visits and chat transcripts do not establish those outcomes. Quick Reference becomes earnable when CLV adds per-user favorites.
 
 - **Badges page.** The **Badges** tab in the left sidebar opens a page listing all 10 badges, their generated images, and their earning requirements. Unearned badges appear in grayscale. Earned badges appear in full color.
 - **Badge details.** Clicking an earned badge opens its details with the badge image, name, and description. The **Set badge** button at the bottom saves it as the user's featured badge. Setting another earned badge replaces the current selection.
 - **Featured badge on the home dashboard.** The top-right **Notes created** card becomes the featured badge card and shows the selected badge's image and name. Before the user selects a badge, the card shows **Choose a badge** and links to the Badges page.
-- **Badge progress on the home dashboard.** The left **Correct answers** ring becomes **Badges earned**, with the caption **All time**. It shows the percentage of all available badges the user has earned. Earning 2 of 10 badges displays **20%**.
+- **Badge progress on the home dashboard.** Replace **Correct answers** with **Earned badges** and move it to third in the progress row. The order is **Quiz average**, **Most visited tab**, then **Earned badges**. It is rightmost on desktop and last when the cards stack on mobile. The card shows a blue ring on the left with the percentage centered inside. On the right, **Earned badges** sits above an underlined **View my badges** link to the Badges page. The percentage is earned badges divided by all available badges. It starts at **0%**, and one of 10 badges displays **10%**.
 
 | Badge | Description | How to earn it |
 |---|---|---|
-| **Bicentury Cipher** | A milestone for all the quiz practice you’ve put in. | Answer 200 quiz questions correctly across completed attempts. |
-| **Aster Insider** | You discovered one of Aster’s hidden features. | Successfully use any secret command in Aster for the first time. |
-| **Clean Sweep** | You got every answer right. | Score 100% on a quiz with at least 10 questions. |
-| **Comeback** | You learned from your mistakes and came back stronger. | Score below 70% on a quiz, then score at least 90% on a retake. |
-| **Vault Explorer** | You explored different parts of the Command Library. | Open a command entry in 3 different library tabs. |
-| **Quick Reference** | You built a shortlist of commands worth keeping handy. | Favorite 5 different commands in the Command Library. |
-| **Teach It Back** | You practiced explaining a concept in your own words. | Use Aster’s `/feynman` command to get feedback on your explanation of a topic. |
-| **Unbroken Orbit** | A full month of showing up to study. | Keep your CyberHub study streak alive for 31 consecutive days. |
-| **Field Notes** | You built an organized collection of study notes. | Create 5 folders in Note Taker and add at least 3 notes to each. |
-| **Perfect at Full Power** | You aced a quiz at its maximum length. | Answer every question correctly on a quiz with the maximum number of questions, currently 15. |
+| **Bicentury Cipher** | A milestone for all the quiz practice you’ve put in. | Answer 200 quiz questions correctly across completed attempts, including retakes. |
+| **Aster Insider** | You discovered one of Aster’s hidden features. | Successfully complete any registered Aster slash command, including `/help`, and save the exchange. |
+| **Clean Sweep** | You got every answer right. | Get every question right on a completed quiz with at least 10 questions. |
+| **Comeback** | You learned from your mistakes and came back stronger. | Score below 70%, then at least 90% on a later completed attempt of the same quiz. Compare scores before rounding. |
+| **Vault Explorer** | You explored different parts of the Command Library. | Open command details in 3 distinct library tabs. Details opened from a search result count. |
+| **Quick Reference** | You built a shortlist of commands worth keeping handy. | Have 5 distinct commands favorited at the same time. Unfavoriting a command after earning the badge has no effect on the award. |
+| **Teach It Back** | You practiced explaining a concept in your own words. | Receive and save successful feedback from `/feynman`. The same exchange can also earn Aster Insider. |
+| **Unbroken Orbit** | A full month of showing up to study. | Record qualifying activity on 31 consecutive days using PTM's existing streak rules and project time zone. A completed historical streak counts. |
+| **Field Notes** | You built an organized collection of study notes. | Create at least 3 distinct notes directly in each of 5 distinct folders. Nested folders count separately. Count each note in its original folder even if it is later moved or deleted. |
+| **Perfect at Full Power** | You aced a full-length quiz. | Get 15 out of 15 on a completed quiz. Review the badge rule separately if the quiz length limit changes. |
 
 Badge artwork will be decided later.
 
+**Acceptance checks.** Verify threshold boundaries, retrying an event without granting duplicate awards, historical awards, and permanent awards after later activity changes. Confirm that one user's activity and featured selection are isolated from other users, and that a locked badge cannot be featured. A tab visit alone or an unsuccessful slash command earns no badge. Two earned badges display as **20%**.
+
 ### CLV — command library
 - **Tab** → **Category** (optional `parent` for sub-categories) → **Command**.
-- **Command:** `name`, `syntax`, `description`, `parameters`, `examples`, `personal_notes` (Markdown text), `is_favorite`.
+- **Command:** `name`, `syntax`, `description`, `parameters`, `examples`, `personal_notes` (Markdown text).
+- **Planned favorites:** CLV stores each user's favorites separately from the shared command entries, with one favorite per user and command.
 - Tabs and categories are data created in the UI — no code changes to add new ones.
 
 ### Aster (AIM) — conversations and messages
@@ -296,8 +303,10 @@ Badge artwork will be decided later.
 |---|---|---|
 | NTT → QEF | `notes.services.get_notes(user, note_ids=…, folder_ids=…)` at generation time | No — only generated questions are stored |
 | NTT → AIM (planned) | Aster will use the NTT read services for selected notes and folders. | No separate copy of the source material |
-| NTT → PTM | `progress.services.record_event(user, "note_created", source="ntt", data={...})` after save | Event only |
-| QEF → PTM | `record_event(user, "quiz_completed", source="qef", data={total, correct, incorrect, topic, quiz_id})` | Event only |
+| NTT → PTM | `progress.services.record_event(user, "note_created", source="ntt", data={note_id, folder_id})` after save | Event only |
+| QEF → PTM | `record_event(user, "quiz_completed", source="qef", data={attempt_id, quiz_id, total, correct, incorrect, topic})` | Event only |
+| CLV → PTM | CLV records tab visits and will report command detail opens with the command and tab IDs, plus the milestone when a user reaches 5 concurrent favorites. | Event only |
+| AIM → PTM | Aster will report the registered slash command name after it succeeds and the exchange is saved. Failed commands and exchanges that were never saved are excluded. | Event only |
 | CLV → AIM | `/cmd [category]` reads command names and links from the shared library through `commands.services.list_category_commands(name)`. | Only the reply is saved in the transcript |
 | PTM → AIM | `/ptm` reads `progress.services.get_summary(user)`, `get_weak_topics(user)`, and `get_day_streak(user)`. `/dstrk` calls only `get_day_streak(user)`. | Only the reply is saved in the transcript |
 

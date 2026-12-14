@@ -1,0 +1,27 @@
+{% extends "core/base.html" %}
+{% load static %}
+
+{% block title %}Badges · CyberHub{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'badges/gallery.css' %}">
+{% endblock %}
+
+{% block content %}
+<header class="mb-4">
+  <h1 class="h3 fw-bold">Badges</h1>
+</header>
+
+<ul class="row row-cols-1 row-cols-sm-2 row-cols-xl-3 g-3 list-unstyled mb-0">
+  {% for badge in badges %}
+    <li class="col">
+      <article class="ch-panel h-100 p-4">
+        <img class="badge-gallery-image d-block mx-auto mb-3{% if badge.slug not in earned_slugs %} badge-gallery-image-locked{% endif %}" src="{% static badge.image_path %}" alt="" width="1254" height="1254" loading="lazy">
+        <h2 class="h5">{{ badge.name }}</h2>
+        <p class="small fw-semibold mb-1">{% if badge.slug in earned_slugs %}Earned{% else %}Locked{% endif %}</p>
+        <p class="text-body-secondary mb-0">{{ badge.requirement }}</p>
+      </article>
+    </li>
+  {% endfor %}
+</ul>
+{% endblock %}

@@ -16,6 +16,12 @@
         {% for error in form.username.errors %}<div class="invalid-feedback">{{ error }}</div>{% endfor %}
       </div>
       <div class="mb-3">
+        <label class="form-label" for="{{ form.display_name.id_for_label }}">Name</label>
+        <input class="form-control{% if form.display_name.errors %} is-invalid{% endif %}" type="text" name="{{ form.display_name.html_name }}" id="{{ form.display_name.id_for_label }}" value="{{ form.display_name.value|default:'' }}" maxlength="150" autocomplete="given-name" aria-describedby="signup-name-help" required>
+        <div class="form-text" id="signup-name-help">One word starting with a capital letter.</div>
+        {% for error in form.display_name.errors %}<div class="invalid-feedback">{{ error }}</div>{% endfor %}
+      </div>
+      <div class="mb-3">
         <label class="form-label" for="{{ form.password1.id_for_label }}">Password</label>
         <input class="form-control{% if form.password1.errors %} is-invalid{% endif %}" type="password" name="{{ form.password1.html_name }}" id="{{ form.password1.id_for_label }}" autocomplete="new-password" required>
         {% for error in form.password1.errors %}<div class="invalid-feedback">{{ error }}</div>{% endfor %}
