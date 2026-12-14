@@ -1,10 +1,11 @@
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth import login, update_session_auth_hash
+from django.contrib.auth import login, logout, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import redirect, render
+from django.views.decorators.http import require_http_methods
 
-from .forms import AppearanceForm, ProfileForm, ProfilePasswordForm, SignUpForm
+from .forms import AppearanceForm, DeleteAccountForm, ProfileForm, ProfilePasswordForm, SignUpForm
 
 
 def signup(request):
@@ -67,3 +68,19 @@ def profile_password(request):
         form = ProfilePasswordForm(request.user)
 
     return render(request, "accounts/password.html", {"form": form})
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def profile_delete(request):
+    """Delete the signed-in account and its saved data after password confirmation."""
+    if request.method == "POST":
+        form = DeleteAccountForm(request.user, request.POST)
+        if form.is_valid():
+            request.user.delete()
+            logout(request)
+            return redirect("accounts:login")
+    else:
+        form = DeleteAccountForm(request.user)
+
+    return render(request, "accounts/delete_account.html", {"form": form})

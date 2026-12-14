@@ -1,10 +1,13 @@
 from django.contrib.auth.decorators import login_required
-from django.shortcuts import get_object_or_404, render
+from django.http import Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.views.decorators.http import require_GET, require_POST
 
 from core.markdown import render_markdown
 from progress import services as progress_services
 
+from . import services
 from .models import Command, Tab
 
 
@@ -49,7 +52,58 @@ def tab_detail(request, pk):
             # Rendered here (like NTT's note_detail) with the shared sanitizing renderer.
             command.parameters_html = render_markdown(command.parameters) if command.parameters else ""
             command.examples_html = render_markdown(command.examples) if command.examples else ""
-            command.has_details = bool(command.syntax or command.parameters or command.examples)
 
-    context = {**_sidebar_context(active_tab=tab), "tab": tab, "categories": categories}
+    context = {
+        **_sidebar_context(active_tab=tab),
+        "tab": tab,
+        "categories": categories,
+        "favorite_ids": services.get_favorite_ids(request.user, tab.pk),
+    }
     return render(request, "commands/tab_detail.html", context)
+
+
+@login_required
+@require_POST
+def command_detail_opened(request, pk):
+    command = get_object_or_404(Command.objects.select_related("category"), pk=pk)
+    if not command.has_details:
+        raise Http404("This command has no detail panel.")
+
+    progress_services.record_event(
+        request.user, "command_detail_opened", "clv",
+        data={"command_id": command.pk, "tab_id": command.category.tab_id},
+    )
+    if progress_services.get_pending_badge_notification(request.user, "vault-explorer"):
+        return JsonResponse({
+            "notification_url": reverse("badges:pending_notification", kwargs={"slug": "vault-explorer"}),
+        })
+    return HttpResponse(status=204)
+
+
+@login_required
+@require_GET
+def favorites(request):
+    context = {**_sidebar_context(), "favorites": services.get_favorites(request.user)}
+    return render(request, "commands/favorites.html", context)
+
+
+@login_required
+@require_POST
+def set_favorite(request, pk):
+    value = request.POST.get("favorite")
+    if value not in ("1", "0"):
+        return HttpResponseBadRequest("Choose whether to favorite this command.")
+
+    command = get_object_or_404(Command.objects.select_related("category"), pk=pk)
+    favorite = value == "1"
+    badge_slug = services.set_command_favorite(request.user, command, favorite)
+
+    if request.headers.get("Accept") == "application/json":
+        data = {"favorite": favorite}
+        if badge_slug:
+            data["notification_url"] = reverse("badges:pending_notification", kwargs={"slug": badge_slug})
+        return JsonResponse(data)
+
+    if request.POST.get("source") == "favorites":
+        return redirect("commands:favorites")
+    return redirect("commands:tab_detail", pk=command.category.tab_id)

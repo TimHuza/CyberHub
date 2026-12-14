@@ -67,6 +67,7 @@ INSTALLED_APPS = [
     "quizzes",
     "progress",
     "mentor",
+    "badges",
 ]
 
 MIDDLEWARE = [

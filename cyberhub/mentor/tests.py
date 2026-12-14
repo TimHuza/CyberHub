@@ -188,8 +188,57 @@ class MentorTests(TestCase):
                 <li><code>/cmd</code></li>
             </ul>
         """)
+        self.assertNotIn("notification_url", response.json())
+        self.assertEqual(progress_services.get_earned_badge_slugs(self.user), set())
         self.assertFalse(Message.objects.filter(include_in_context=True).exists())
         self.ollama.chat.assert_not_called()
+
+    def test_hidden_aster_command_awards_insider_after_saving_the_exchange(self):
+        response = self.client.post(
+            self.url, {"question": "/getasterbdg"}, headers={"Accept": "application/json"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("You found my special command!", response.json()["reply_html"])
+        self.assertEqual(response.json()["notification_url"], reverse(
+            "badges:pending_notification", kwargs={"slug": "aster-insider"},
+        ))
+        self.assertEqual(progress_services.get_earned_badge_slugs(self.user), {"aster-insider"})
+        self.assertEqual(Message.objects.filter(conversation__user=self.user).count(), 2)
+        self.assertFalse(Message.objects.filter(include_in_context=True).exists())
+        self.ollama.chat.assert_not_called()
+
+        other_user = get_user_model().objects.create_user(username="other-learner")
+        self.assertEqual(progress_services.get_earned_badge_slugs(other_user), set())
+
+        notice = progress_services.get_pending_badge_notification(self.user, "aster-insider")
+        self.client.post(reverse("badges:notifications"), {"action": "dismiss", "award_id": notice.award_id})
+        repeat = self.client.post(
+            response.json()["conversation_url"], {"question": "/getasterbdg"},
+            headers={"Accept": "application/json"},
+        )
+        self.assertEqual(repeat.status_code, 200)
+        self.assertNotIn("notification_url", repeat.json())
+        self.assertEqual(progress_services.get_earned_badge_slugs(self.user), {"aster-insider"})
+
+    def test_hidden_aster_command_with_arguments_does_not_award_insider(self):
+        response = self.client.post(
+            self.url, {"question": "/getasterbdg please"}, headers={"Accept": "application/json"},
+        )
+        self.assertNotIn("notification_url", response.json())
+        self.assertEqual(progress_services.get_earned_badge_slugs(self.user), set())
+        self.ollama.chat.assert_not_called()
+
+    def test_stale_badge_exchange_does_not_award_insider(self):
+        conversation = Conversation.objects.create(user=self.user, title="Study")
+        services.save_exchange(self.user, conversation, "What is MFA?", "Two factors.", include_in_context=True)
+
+        with self.assertRaises(services.ConversationChanged):
+            services.save_exchange(
+                self.user, conversation, "/getasterbdg", "You found my special command!",
+                include_in_context=False, badge_command="/getasterbdg",
+            )
+        self.assertEqual(progress_services.get_earned_badge_slugs(self.user), set())
 
     def test_invalid_commands_give_feedback_without_ollama(self):
         cases = {
@@ -362,12 +411,40 @@ class MentorTests(TestCase):
         first = self.client.post(self.url, {"question": explanation})
         self.client.post(first.url, {"question": "/help"})
 
-        self.client.post(first.url, {"question": "/feynman"})
+        response = self.client.post(first.url, {"question": "/feynman"}, headers={"Accept": "application/json"})
 
         messages = self.ollama.chat.call_args.kwargs["messages"]
         self.assertIn("point out mistakes or gaps", messages[0]["content"])
         self.assertEqual(messages[-1], {"role": "user", "content": explanation})
         self.assertNotIn("/help", str(messages))
+        self.assertEqual(progress_services.get_earned_badge_slugs(self.user), {"teach-it-back"})
+        self.assertEqual(response.json()["notification_url"], reverse(
+            "badges:pending_notification", kwargs={"slug": "teach-it-back"},
+        ))
+
+    def test_feynman_awards_nothing_when_it_cannot_give_feedback(self):
+        fresh = self.client.post(self.url, {"question": "/feynman"}, headers={"Accept": "application/json"})
+        self.assertNotIn("notification_url", fresh.json())
+        self.ollama.chat.assert_not_called()
+
+        self.mock_reply("cybersecurity", "MFA checks more than one factor.")
+        first = self.client.post(self.url, {"question": "What is MFA?"})
+        for status in ("needs_explanation", "unsafe", "off_topic"):
+            with self.subTest(status=status):
+                self.mock_reply(status, "")
+                response = self.client.post(
+                    first.url, {"question": "/feynman"}, headers={"Accept": "application/json"},
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertNotIn("notification_url", response.json())
+                if status == "needs_explanation":
+                    self.assertIn("Send your explanation first", response.json()["reply_html"])
+                self.assertEqual(progress_services.get_earned_badge_slugs(self.user), set())
+
+        self.ollama.chat.side_effect = ReadTimeout("internal detail")
+        failure = self.client.post(first.url, {"question": "/feynman"}, headers={"Accept": "application/json"})
+        self.assertEqual(failure.status_code, 503)
+        self.assertEqual(progress_services.get_earned_badge_slugs(self.user), set())
 
     def test_simpler_uses_the_full_latest_study_answer(self):
         answer = "MFA checks more than one factor. " * 30

@@ -1,3 +1,19 @@
+{% load static %}
+{% if featured_badge %}
+  <a class="ch-panel ch-stat flex-fill text-reset text-decoration-none" href="{% url 'badges:detail' featured_badge.slug %}">
+    <img class="flex-shrink-0" src="{% static featured_badge.image_path %}" alt="" width="42" height="42">
+    <div>
+      <div class="fs-5 fw-bold">{{ featured_badge.name }}</div>
+      <div class="small text-body-secondary">Featured badge</div>
+    </div>
+  </a>
+{% else %}
+  <a class="ch-panel ch-stat flex-fill text-reset text-decoration-none" href="{% url 'badges:gallery' %}">
+    <div class="ch-stat-icon"><i class="fa-solid fa-award" aria-hidden="true"></i></div>
+    <div class="fs-5 fw-bold">Choose a badge</div>
+  </a>
+{% endif %}
+
 {% for stat in tiles %}
   <div class="ch-panel ch-stat flex-fill">
     <div class="ch-stat-icon"><i class="fa-solid {{ stat.icon }}"></i></div>

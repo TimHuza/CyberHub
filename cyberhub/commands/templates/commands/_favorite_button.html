@@ -1,0 +1,9 @@
+<form class="clv-favorite-form" method="post" action="{% url 'commands:set_favorite' command.pk %}" data-clv-favorite>
+  {% csrf_token %}
+  <input type="hidden" name="favorite" value="{% if saved %}0{% else %}1{% endif %}">
+  <input type="hidden" name="source" value="{{ source }}">
+  <button class="clv-favorite-button" type="submit" aria-label="{% if source == 'favorites' %}Remove {{ command.name }} from favorites{% else %}Favorite {{ command.name }}{% endif %}"{% if source != 'favorites' %} aria-pressed="{{ saved|yesno:'true,false' }}"{% endif %}>
+    <i class="{% if saved %}fa-solid{% else %}fa-regular{% endif %} fa-star" aria-hidden="true"></i>
+  </button>
+  <span class="clv-favorite-error" role="alert" hidden>Couldn’t save the favorite. Try again.</span>
+</form>

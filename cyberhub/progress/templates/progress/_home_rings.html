@@ -6,7 +6,11 @@
       </div>
       <div>
         <div class="fs-5 fw-semibold">{{ ring.label }}</div>
-        <div class="small text-body-secondary">{{ ring.caption }}</div>
+        {% if ring.url_name %}
+          <a class="small text-body-secondary text-decoration-underline" href="{% url ring.url_name %}">{{ ring.caption }}</a>
+        {% else %}
+          <div class="small text-body-secondary">{{ ring.caption }}</div>
+        {% endif %}
       </div>
     </div>
   </div>

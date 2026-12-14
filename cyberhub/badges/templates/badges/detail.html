@@ -1,0 +1,25 @@
+{% extends "core/base.html" %}
+{% load static %}
+
+{% block title %}{{ award.badge.name }} · Badges{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'badges/gallery.css' %}">
+{% endblock %}
+
+{% block content %}
+<a class="d-inline-block mb-3 text-body-secondary" href="{% url 'badges:gallery' %}">Back to Badges</a>
+<article class="ch-panel col-lg-6 mx-auto p-4 text-center">
+  <img class="badge-gallery-image d-block mx-auto mb-4" src="{% static award.badge.image_path %}" alt="" width="1254" height="1254">
+  <h1 class="h3 fw-bold">{{ award.badge.name }}</h1>
+  <p class="text-body-secondary mb-4">{{ award.badge.description }}</p>
+  {% if award.is_featured %}
+    <p class="fw-semibold mb-0">Featured badge</p>
+  {% else %}
+    <form method="post" action="{% url 'badges:feature' award.badge.slug %}">
+      {% csrf_token %}
+      <button class="btn btn-accent" type="submit">Set badge</button>
+    </form>
+  {% endif %}
+</article>
+{% endblock %}

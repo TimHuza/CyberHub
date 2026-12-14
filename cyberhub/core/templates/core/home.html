@@ -14,7 +14,7 @@
                    M180 120 L240 200 L120 230 Z M120 230 L180 120 L60 170 Z
                    M60 170 L180 120 L150 10 Z M60 170 L20 235 L120 230"/>
         </svg>
-        <h1>Welcome{% if user.is_authenticated %} {{ user.username }}{% else %} to CyberHub{% endif %}</h1>
+        <h1>Welcome{% if user.is_authenticated %} {{ user.account_name }}{% else %} to CyberHub{% endif %}</h1>
         <p class="text-body-secondary mb-0 col-md-8">
           Your study hub for the Cybersecurity + AI course: notes, quizzes,
           commands and a local AI mentor in one place.

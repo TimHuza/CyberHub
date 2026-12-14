@@ -1,8 +1,11 @@
 from dataclasses import dataclass
 
+from django.db import transaction
 from django.urls import reverse
 
-from .models import Category
+from progress import services as progress_services
+
+from .models import Category, Command, CommandFavorite
 
 
 @dataclass(frozen=True)
@@ -43,3 +46,26 @@ def list_category_commands(name: str) -> list[LibraryCategory]:
             commands=tuple(links),
         ))
     return results
+
+
+def get_favorites(user):
+    return CommandFavorite.objects.filter(user=user).select_related("command__category__tab")
+
+
+def get_favorite_ids(user, tab_id: int) -> set[int]:
+    return set(
+        CommandFavorite.objects.filter(user=user, command__category__tab_id=tab_id).values_list("command_id", flat=True)
+    )
+
+
+@transaction.atomic
+def set_command_favorite(user, command: Command, favorite: bool) -> str | None:
+    """Save the requested favorite state and return a pending badge slug, if any."""
+    favorites = CommandFavorite.objects.filter(user=user)
+    if not favorite:
+        favorites.filter(command=command).delete()
+        return None
+
+    # Write first so SQLite serializes the insert and the following count.
+    CommandFavorite.objects.bulk_create([CommandFavorite(user=user, command=command)], ignore_conflicts=True)
+    return progress_services.record_command_favorite_milestone(user, favorites.count())

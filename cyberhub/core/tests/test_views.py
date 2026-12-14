@@ -21,6 +21,25 @@ class HomeViewTests(TestCase):
         for code in ["NTT", "QEF", "CLV", "AIM", "PTM"]:
             self.assertContains(response, code)
 
+        for route in ("notes:list", "quizzes:home"):
+            self.assertContains(response, f'href="{reverse(route)}"')
+
+    def test_sidebar_links_on_dashboard_badges_and_progress(self):
+        visible_routes = (
+            "core:home", "commands:library", "mentor:chat", "badges:gallery", "progress:dashboard",
+        )
+        for page in ("core:home", "badges:gallery", "progress:dashboard"):
+            with self.subTest(page=page):
+                response = self.client.get(reverse(page))
+                self.assertEqual(response.status_code, 200)
+                _, _, sidebar = response.content.decode().partition('<aside id="sidebar"')
+                sidebar, _, _ = sidebar.partition("</aside>")
+
+                for route in visible_routes:
+                    self.assertIn(f'href="{reverse(route)}"', sidebar)
+                for route in ("notes:list", "quizzes:home"):
+                    self.assertNotIn(f'href="{reverse(route)}"', sidebar)
+
     def test_component_data_is_embedded_for_search(self):
         response = self.client.get(reverse("core:home"))
 

@@ -13,4 +13,5 @@ urlpatterns = [
     path("settings/", views.settings_page, name="settings"),
     path("profile/", views.profile, name="profile"),
     path("profile/password/", views.profile_password, name="profile_password"),
+    path("profile/delete/", views.profile_delete, name="profile_delete"),
 ]

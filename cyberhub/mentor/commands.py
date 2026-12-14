@@ -7,17 +7,27 @@ from progress import services as progress_services
 
 
 WEAK_TOPICS_LIMIT = 5
+ASTER_INSIDER_COMMAND = "/getasterbdg"
+FEYNMAN_COMMAND = "/feynman"
+FEYNMAN_EXPLANATION_REQUEST = "Send your explanation first, then type `/feynman`."
 
 
 @dataclass(frozen=True)
 class StudyPrompt:
     instructions: str
     content: str
+    badge_command: str | None = None
 
 
 @dataclass(frozen=True)
 class ProgressPrompt:
     content: str
+
+
+@dataclass(frozen=True)
+class BadgeReply:
+    text: str
+    command: str
 
 
 def _markdown_text(text: str) -> str:
@@ -26,7 +36,13 @@ def _markdown_text(text: str) -> str:
 
 
 def _help(user, arguments: str, history: list[dict[str, str]]) -> str:
-    return "\n".join(f"- `{name}`" for name in COMMANDS)
+    return "\n".join(f"- `{name}`" for name in COMMANDS if name != ASTER_INSIDER_COMMAND)
+
+
+def _aster_insider(user, arguments: str, history: list[dict[str, str]]) -> BadgeReply | str:
+    if arguments:
+        return f"Type `{ASTER_INSIDER_COMMAND}` on its own."
+    return BadgeReply("You found my special command!", ASTER_INSIDER_COMMAND)
 
 
 def _compare(user, arguments: str, history: list[dict[str, str]]) -> StudyPrompt | str:
@@ -59,10 +75,12 @@ def _feynman(user, arguments: str, history: list[dict[str, str]]) -> StudyPrompt
         if message["role"] == "user" and _parse(message["content"]) is None:
             return StudyPrompt(
                 "Review the learner's explanation. Say what they got right and point out mistakes or gaps. "
-                "If the supplied message contains no explanation, ask the learner to share one.",
+                'If the supplied message contains no explanation, use status "needs_explanation" '
+                "with an empty answer.",
                 message["content"],
+                badge_command=FEYNMAN_COMMAND,
             )
-    return "Send your explanation first, then type `/feynman`."
+    return FEYNMAN_EXPLANATION_REQUEST
 
 
 def _simplify(user, arguments: str, history: list[dict[str, str]]) -> StudyPrompt | str:
@@ -144,11 +162,12 @@ COMMANDS = {
     "/help": _help,
     "/cmpra": _compare,
     "/tldr": _summarize,
-    "/feynman": _feynman,
+    FEYNMAN_COMMAND: _feynman,
     "/simpler": _simplify,
     "/ptm": _progress,
     "/dstrk": _daily_streak,
     "/cmd": _library,
+    ASTER_INSIDER_COMMAND: _aster_insider,
 }
 
 
@@ -161,7 +180,7 @@ def _parse(message: str) -> tuple[str, str] | None:
     return parts[0].lower(), arguments
 
 
-def resolve(user, message: str, history: list[dict[str, str]]) -> StudyPrompt | ProgressPrompt | str | None:
+def resolve(user, message: str, history: list[dict[str, str]]) -> StudyPrompt | ProgressPrompt | BadgeReply | str | None:
     """Resolve a typed command to a model request or a direct chat reply."""
     command = _parse(message)
     if command is None:

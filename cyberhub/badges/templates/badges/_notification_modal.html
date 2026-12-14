@@ -1,0 +1,17 @@
+{% load static %}
+<dialog class="badge-notification-dialog" data-badge-dialog aria-labelledby="badge-congratulations-{{ notification.award_id }} badge-name-{{ notification.award_id }}" aria-describedby="badge-description-{{ notification.award_id }}">
+  <h2 id="badge-congratulations-{{ notification.award_id }}" class="badge-notification-title">Congratulations!</h2>
+  <img class="badge-notification-art" src="{% static notification.badge.image_path %}" alt="" width="1254" height="1254">
+  <h3 id="badge-name-{{ notification.award_id }}" class="badge-notification-name">{{ notification.badge.name }}</h3>
+  <p id="badge-description-{{ notification.award_id }}" class="badge-notification-description">{{ notification.badge.description }}</p>
+  <form method="post" action="{% url 'badges:notifications' %}" data-badge-dismiss>
+    {% csrf_token %}
+    <input type="hidden" name="action" value="dismiss">
+    <input type="hidden" name="award_id" value="{{ notification.award_id }}">
+    <p class="badge-notification-error" role="alert" hidden>Couldn’t dismiss this notification. Please try again.</p>
+    <div class="badge-notification-actions">
+      <a class="btn btn-outline-secondary" href="{% url 'badges:gallery' %}">Go to Badges</a>
+      <button class="btn btn-accent" type="submit" autofocus>OK</button>
+    </div>
+  </form>
+</dialog>
