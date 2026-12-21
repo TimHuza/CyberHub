@@ -393,8 +393,19 @@ The full transcript stays in the database until the user deletes the conversatio
 - Transcripts: plain text formats read directly (format to be confirmed).
 
 ### QEF generation
-- **Codex (ChatGPT Plus) loop**, because local llama3.1:8b is too slow: Create Quiz writes a request JSON + exported notes to `CODEX_SOURCES_DIR` (outside the repo) → `codex_watch` runs `codex exec` sandboxed to that folder → Codex writes a quiz JSON → user clicks Upload Quiz. Full design: `docs/QEF-Plan.md`.
-- **Validate** before saving (choice count, exactly one correct, question count, no empty text); invalid files are rejected with clear errors.
+
+**Planned user flow.** In **Create Quiz**, the user enters the quiz name and the number of questions. CyberHub shows the request as **Generating** while it prepares the quiz. When the request is **Ready**, the user clicks **Upload Quiz** to save it in QEF and takes it in the existing CyberHub quiz screen. Completed attempts continue to appear in **Progress** through the existing QEF completion event.
+
+**One-time setup.** Connect an authorized Google account and choose a NotebookLM notebook with study material in QEF settings. New requests use that notebook by default. The user can manage study materials in NotebookLM separately from creating a quiz.
+
+**Background generation.** A local background process opens the configured NotebookLM notebook, starts **Studio → Quiz**, waits for the quiz, and selects **Export to Forms**. The [public notebook API](https://docs.cloud.google.com/gemini/enterprise/notebooklm-enterprise/docs/api-notebooks) does not document Studio quiz generation or export, so those browser steps must be proven in a prototype. Once the form is available, QEF uses the [Google Forms API](https://developers.google.com/workspace/forms/api/reference/rest/v1/forms) to read the questions, choices, correct answers, and any feedback that was exported. QEF converts those fields to its quiz format so the quiz can be taken and scored locally.
+
+**Question count and validation.** The [NotebookLM quiz controls](https://support.google.com/gemininotebook/answer/16958963?hl=en) offer approximate sizes. Start with questions that have a single correct choice. Validate the question text, choices, and answer key before counting a question toward the requested total. If the form has extra valid questions, use only the number requested. If it has too few, retry within a bounded limit or show a clear error. Mark the request **Ready** only when the full requested count is valid and available for import.
+
+**Prototype first.** Use a test notebook to verify the whole handoff for a request for ten questions. The prototype must generate and export the quiz without manual clicks after setup, identify the exported form, and read its answer keys. After that works, connect the background process to **Create Quiz** and the existing **Upload Quiz** flow, then verify that a completed attempt reaches **Progress**.
+
+The current Codex request, watcher, and JSON import workflow is documented in [QEF-Plan.md](QEF-Plan.md).
+
 - User can **edit/delete questions** before taking a quiz (AI makes mistakes).
 - Optional fallback: Ollama structured outputs, same JSON format and importer.
 
@@ -487,7 +498,7 @@ Only via `notes/services.py`: `list_folders(user)`, `get_notes(user, folder_ids,
 | **0. Foundation** ✅ | Git repo + GitHub, venv, Django project (`config`), `.env` settings, custom User, base template + Bootstrap, login/logout, test setup | core, accounts | Project structure, settings, auth, Git | Login works; tests pass; first push |
 | **1. NTT** ✅ | Folders, note CRUD, Markdown render + sanitize, Preview default, Code/Preview tabs, creation dates | NTT | Models, migrations, forms, CRUD, templates, XSS defence, a little JS | Used in class for real |
 | **2. CLV** ✅ | Tabs, categories, commands, search, favourites | CLV | Self-referencing relations, search, filtering | Used during labs |
-| **3. QEF** | Create Quiz → request JSON → `codex_watch` runs Codex → quiz JSON → Upload Quiz; validation; take quiz; review mistakes; results stored in QEF (see `docs/QEF-Plan.md`) | QEF, NTT | Services, file I/O with safe paths, subprocess, JSON validation, mocking in tests, complex relations | Quiz generated, uploaded, taken and reviewed; watcher-off and invalid JSON handled |
+| **3. QEF** | Existing Codex workflow and local quiz-taking ([QEF-Plan.md](QEF-Plan.md)). Planned: configure a NotebookLM notebook once; enter a name and question count in Create Quiz; generate in NotebookLM, export to Google Forms, and prepare the quiz for Upload Quiz in the background. | QEF, NTT, PTM | Background jobs, browser automation prototype, Forms API, validation | Prototype exports and reads a quiz without manual clicks after setup. CyberHub marks the request Ready with the exact count, imports it through Upload Quiz, and records the completed attempt in Progress. |
 | **4. PTM** | Event log, `record_event`; NTT reports `note_created`, QEF reports `quiz_completed`; backfill existing notes and attempts; dashboard (counts, quiz stats, weak topics) | PTM, NTT, QEF | Service layer, cross-app integration, aggregation | Dashboard numbers match real notes/quizzes |
 | **5. Aster chat** | Local chat, saved conversations, and study commands with CLV and PTM lookups | AIM, CLV, PTM | Prompts, conversation history, timeouts | Chat and commands work with clear Ollama errors |
 | **6. Aster study sources** | Attach notes and folders, upload PDFs or transcripts, and extract their text | AIM, NTT | Uploads, PDF parsing, context budgeting, prompt-injection defence | Aster answers from selected study sources |
