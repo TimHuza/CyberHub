@@ -66,9 +66,11 @@ class QuizTests(QuizModelTestCase):
         Choice.objects.create(question=self.question, order=4, text="pwd")
         self.assertEqual(self.question.choices.filter(is_correct=True).count(), 1)
 
-    def test_database_refuses_two_correct_choices(self):
-        Choice.objects.create(question=self.question, order=1, text="dig", is_correct=True)
-        self.assertDatabaseRefuses(lambda: Choice.objects.create(question=self.question, order=2, text="nslookup", is_correct=True))
+    def test_multiple_select_can_store_two_correct_choices(self):
+        question = Question.objects.create(quiz=self.quiz, order=2, question_type=Question.QuestionType.MULTIPLE_SELECT, text="Select the DNS lookup tools.")
+        Choice.objects.create(question=question, order=1, text="dig", is_correct=True)
+        Choice.objects.create(question=question, order=2, text="nslookup", is_correct=True)
+        self.assertEqual(question.choices.filter(is_correct=True).count(), 2)
 
     def test_question_order_is_unique_in_quiz(self):
         self.assertDatabaseRefuses(lambda: Question.objects.create(quiz=self.quiz, order=1, question_type=Question.QuestionType.TRUE_OR_FALSE, text="Duplicate order"))

@@ -1,8 +1,9 @@
-"""QEF engine: turns the Create Quiz choices into files Codex works on, and imports the result.
+"""Export Create Quiz requests for their generator and import finished quizzes.
 
 Writes into CODEX_SOURCES_DIR:
   notes/<stamp>/<id>-<title>.md   the chosen NTT notes
   requests/<stamp>-quiz.json      the request that codex_watch picks up
+  notebooklm_requests/<stamp>-quiz.json    the request that notebooklm_watch uses
 Reads from CODEX_SOURCES_DIR:
   quizzes/<stamp>-quiz.json       the quiz Codex wrote (format: docs/codex/QUIZ_FORMAT.md)
 """
@@ -34,6 +35,8 @@ QUIZ_FILE_MAX_BYTES = 100 * 1024
 DESCRIPTION_MAX_LENGTH = 300
 QUESTION_MAX_LENGTH = 500
 OPTION_MAX_LENGTH = 200
+ANSWER_MAX_LENGTH = 200
+MAX_ACCEPTED_ANSWERS = 5
 EXPLANATION_MAX_LENGTH = 1000
 OPTIONS_PER_QUESTION = 4
 MAX_REPORTED_PROBLEMS = 10
@@ -41,6 +44,9 @@ MAX_REPORTED_PROBLEMS = 10
 QUIZ_FIELDS = {"description", "questions"}
 QUESTION_FIELDS = {
     "multiple-choice": {"type", "question", "options", "explanation"},
+    "multiple-select": {"type", "question", "options", "explanation"},
+    "fill-in-the-blank": {"type", "question", "accepted_answers", "explanation"},
+    "short-answer": {"type", "question", "accepted_answers", "explanation"},
     "true-or-false": {"type", "question", "answer", "explanation"},
 }
 OPTION_FIELDS = {"text", "correct"}
@@ -110,12 +116,12 @@ def write_json_atomically(path: Path, data: dict) -> None:
 
 def question_types(quiz_request: QuizRequest) -> list[str]:
     """The question types this request allows, as written in the request and quiz JSON."""
-    types = []
-    if quiz_request.allow_multiple_choice:
-        types.append(Question.QuestionType.MULTIPLE_CHOICE.value)
-    if quiz_request.allow_true_false:
-        types.append(Question.QuestionType.TRUE_OR_FALSE.value)
-    return types
+    choices = ((quiz_request.allow_multiple_choice, Question.QuestionType.MULTIPLE_CHOICE),
+               (quiz_request.allow_multiple_select, Question.QuestionType.MULTIPLE_SELECT),
+               (quiz_request.allow_fill_in_the_blank, Question.QuestionType.FILL_IN_THE_BLANK),
+               (quiz_request.allow_short_answer, Question.QuestionType.SHORT_ANSWER),
+               (quiz_request.allow_true_false, Question.QuestionType.TRUE_OR_FALSE))
+    return [question_type.value for allowed, question_type in choices if allowed]
 
 
 def build_request_data(quiz_request: QuizRequest, note_paths: list[str]) -> dict:
@@ -124,13 +130,41 @@ def build_request_data(quiz_request: QuizRequest, note_paths: list[str]) -> dict
         "notes": note_paths,
         "allow-materials": quiz_request.allow_materials,
         "number-of-questions": quiz_request.number_of_questions,
+        "difficulty": quiz_request.difficulty,
         "question-types": question_types(quiz_request),
         "output": f"quizzes/{quiz_request.stamp}-quiz.json",
     }
 
 
-def create_quiz_request(user, *, name: str, folder_ids, note_ids, number_of_questions: int, allow_multiple_choice: bool, allow_true_false: bool, allow_materials: bool) -> QuizRequest:
-    """Save a QuizRequest and write its files for Codex. Raises QuizRequestError on user-fixable problems."""
+def request_manifest_path(quiz_request: QuizRequest) -> Path:
+    folder = "notebooklm_requests" if quiz_request.notebooklm_notebook_id else "requests"
+    return safe_path(folder, f"{quiz_request.stamp}-quiz.json")
+
+
+def can_send_to_notebooklm(user) -> bool:
+    user_id = settings.QEF_NOTEBOOKLM_USER_ID
+    return bool(user_id and user.is_authenticated and user.pk is not None and str(user.pk) == user_id)
+
+
+def create_quiz_request(
+    user, *, name: str, folder_ids, note_ids, number_of_questions: int,
+    allow_multiple_choice: bool, allow_materials: bool, difficulty: str = QuizRequest.Difficulty.MEDIUM,
+    allow_multiple_select: bool = False, allow_fill_in_the_blank: bool = False,
+    allow_short_answer: bool = False, allow_true_false: bool = False, send_to_notebooklm: bool = False,
+) -> QuizRequest:
+    """Save a QuizRequest and write its exports. Raises QuizRequestError on user-fixable problems."""
+    notebook_id = ""
+    profile = ""
+    if send_to_notebooklm:
+        if not can_send_to_notebooklm(user):
+            raise QuizRequestError("NotebookLM generation is not available for this CyberHub account.")
+        notebook_id = settings.QEF_NOTEBOOKLM_NOTEBOOK_ID
+        profile = settings.QEF_NOTEBOOKLM_PROFILE
+        if not notebook_id or not profile or len(notebook_id) > 128 or len(profile) > 128:
+            raise QuizRequestError("NotebookLM needs a configured notebook ID and signed-in profile.")
+        if not allow_multiple_choice or any((allow_multiple_select, allow_fill_in_the_blank, allow_short_answer, allow_true_false)):
+            raise QuizRequestError("For NotebookLM, choose Multiple Choice as the only question type.")
+
     notes = list(notes_services.get_notes(user, folder_ids=folder_ids, note_ids=note_ids))
     if not notes:
         raise QuizRequestError("Choose at least one note, or a folder that contains notes.")
@@ -143,9 +177,15 @@ def create_quiz_request(user, *, name: str, folder_ids, note_ids, number_of_ques
     # so the two "someone else got this stamp first" errors below are handled too.
     try:
         with transaction.atomic():
-            quiz_request = QuizRequest.objects.create(user=user, name=name, stamp=stamp, number_of_questions=number_of_questions, allow_multiple_choice=allow_multiple_choice, allow_true_false=allow_true_false, allow_materials=allow_materials)
+            quiz_request = QuizRequest.objects.create(
+                user=user, name=name, stamp=stamp, number_of_questions=number_of_questions, difficulty=difficulty,
+                allow_multiple_choice=allow_multiple_choice, allow_multiple_select=allow_multiple_select,
+                allow_fill_in_the_blank=allow_fill_in_the_blank, allow_short_answer=allow_short_answer,
+                allow_true_false=allow_true_false, allow_materials=allow_materials,
+                notebooklm_notebook_id=notebook_id, notebooklm_profile=profile,
+            )
             note_paths = export_notes(notes, stamp)
-            write_json_atomically(safe_path("requests", f"{stamp}-quiz.json"), build_request_data(quiz_request, note_paths))
+            write_json_atomically(request_manifest_path(quiz_request), build_request_data(quiz_request, note_paths))
     except IntegrityError:
         # The unique stamp rule: another request saved this stamp between our check and our insert.
         raise QuizRequestError(SAME_MINUTE_MESSAGE)
@@ -192,7 +232,7 @@ def mark_ready_requests(user) -> None:
     in a Codex chat). Running it twice changes nothing more: it only moves a status forward.
     """
     pending_statuses = [QuizRequest.Status.WAITING, QuizRequest.Status.GENERATING]
-    pending = active_requests(user).filter(status__in=pending_statuses)
+    pending = active_requests(user).filter(status__in=pending_statuses, notebooklm_notebook_id="")
     ready_ids = [quiz_request.id for quiz_request in pending if _has_quiz_file(quiz_request)]
     if ready_ids:
         # Filtering on status again means a request that changed in the meantime is left alone.
@@ -267,7 +307,7 @@ def _check_text(problems: list[str], where: str, field: str, value, max_length: 
         problems.append(f'{where}: "{field}" must be at most {max_length} characters (found {len(value.strip())}).')
 
 
-def _check_options(problems: list[str], where: str, options) -> None:
+def _check_options(problems: list[str], where: str, options, *, multiple: bool) -> None:
     if not isinstance(options, list) or len(options) != OPTIONS_PER_QUESTION:
         problems.append(f'{where}: "options" must be a list of exactly {OPTIONS_PER_QUESTION} options.')
         return
@@ -289,10 +329,27 @@ def _check_options(problems: list[str], where: str, options) -> None:
                 problems.append(f'{label}: "correct" must be true or false.')
             elif option["correct"]:
                 correct_count += 1
-    if correct_count != 1:
+    if multiple and correct_count not in (2, 3):
+        problems.append(f"{where}: two or three options must be correct (found {correct_count}).")
+    elif not multiple and correct_count != 1:
         problems.append(f"{where}: exactly one option must be correct (found {correct_count}).")
     if len(texts) != len(set(texts)):
         problems.append(f"{where}: two options have the same text.")
+
+
+def _normalize_answer(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
+def _check_accepted_answers(problems: list[str], where: str, answers) -> None:
+    if not isinstance(answers, list) or not 1 <= len(answers) <= MAX_ACCEPTED_ANSWERS:
+        problems.append(f'{where}: "accepted_answers" must be a list of 1 to {MAX_ACCEPTED_ANSWERS} answers.')
+        return
+    for index, answer in enumerate(answers, start=1):
+        _check_text(problems, where, f"accepted_answers[{index}]", answer, ANSWER_MAX_LENGTH)
+    normalized = [_normalize_answer(answer) for answer in answers if isinstance(answer, str)]
+    if len(normalized) != len(set(normalized)):
+        problems.append(f"{where}: two accepted answers have the same text.")
 
 
 def _check_question(problems: list[str], where: str, question, allowed_types: list[str]) -> None:
@@ -301,20 +358,25 @@ def _check_question(problems: list[str], where: str, question, allowed_types: li
         return
     question_type = question.get("type")
     if not isinstance(question_type, str) or question_type not in QUESTION_FIELDS:
-        problems.append(f'{where}: "type" must be "multiple-choice" or "true-or-false".')
+        problems.append(f'{where}: "type" must be one of {_field_names(QUESTION_FIELDS)}.')
         return
     if question_type not in allowed_types:
         problems.append(f'{where}: type "{question_type}" was not allowed in this request.')
     _check_fields(problems, where, question, QUESTION_FIELDS[question_type])
     if "question" in question:
         _check_text(problems, where, "question", question["question"], QUESTION_MAX_LENGTH)
+        text = question["question"]
+        if question_type == Question.QuestionType.FILL_IN_THE_BLANK and isinstance(text, str) and len(re.findall(r"_{3,}", text)) != 1:
+            problems.append(f"{where}: fill-in-the-blank questions must contain one blank (___).")
     if "explanation" in question:
         _check_text(problems, where, "explanation", question["explanation"], EXPLANATION_MAX_LENGTH)
     if question_type == Question.QuestionType.TRUE_OR_FALSE:
         if "answer" in question and not isinstance(question["answer"], bool):
             problems.append(f'{where}: "answer" must be true or false (not text or a number).')
     elif "options" in question:
-        _check_options(problems, where, question["options"])
+        _check_options(problems, where, question["options"], multiple=question_type == Question.QuestionType.MULTIPLE_SELECT)
+    elif "accepted_answers" in question:
+        _check_accepted_answers(problems, where, question["accepted_answers"])
 
 
 def validate_quiz_data(data, quiz_request: QuizRequest) -> list[str]:
@@ -338,6 +400,69 @@ def validate_quiz_data(data, quiz_request: QuizRequest) -> list[str]:
                     break
                 _check_question(problems, f"Question {number}", question, allowed_types)
     return problems[:MAX_REPORTED_PROBLEMS]
+
+
+def _convert_notebooklm_multiple_choice(item: object) -> dict | None:
+    if not isinstance(item, dict) or item.get("type") != "multiple_choice":
+        return None
+
+    answer_options = item.get("answerOptions")
+    if not isinstance(answer_options, list) or len(answer_options) != OPTIONS_PER_QUESTION:
+        return None
+
+    options = []
+    explanation = None
+    for option in answer_options:
+        if not isinstance(option, dict) or not isinstance(option.get("isCorrect"), bool):
+            return None
+        correct = option["isCorrect"]
+        options.append({"text": option.get("text"), "correct": correct})
+        if correct:
+            explanation = option.get("rationale")
+
+    return {
+        "type": Question.QuestionType.MULTIPLE_CHOICE.value,
+        "question": item.get("question"),
+        "options": options,
+        "explanation": explanation,
+    }
+
+
+def convert_notebooklm_quiz(data: object, quiz_request: QuizRequest, *, description: str) -> dict:
+    """Convert a Studio export into a quiz that passes QEF's import checks."""
+    if not isinstance(data, dict) or not isinstance(data.get("questions"), list):
+        raise QuizImportError("NotebookLM did not return a quiz with a question list.")
+
+    allowed_types = question_types(quiz_request)
+    if Question.QuestionType.MULTIPLE_CHOICE not in allowed_types:
+        raise QuizImportError("NotebookLM conversion currently requires multiple choice to be selected.")
+
+    requested_count = quiz_request.number_of_questions
+    questions = []
+    for item in data["questions"]:
+        question = _convert_notebooklm_multiple_choice(item)
+        if question is None:
+            continue
+        problems = []
+        _check_question(problems, "NotebookLM question", question, allowed_types)
+        if not problems:
+            questions.append(question)
+            if len(questions) == requested_count:
+                break
+
+    if len(questions) < requested_count:
+        raise QuizImportError(
+            f"NotebookLM returned {len(questions)} valid multiple-choice questions. "
+            f"The quiz requires {requested_count}."
+        )
+
+    quiz = {"description": description, "questions": questions}
+    problems = validate_quiz_data(quiz, quiz_request)
+    if problems:
+        raise QuizImportError("The converted NotebookLM quiz did not pass validation.", problems)
+    if len(json.dumps(quiz, ensure_ascii=False).encode("utf-8")) > QUIZ_FILE_MAX_BYTES:
+        raise QuizImportError(f"The converted NotebookLM quiz is larger than {QUIZ_FILE_MAX_BYTES // 1024} KB.")
+    return quiz
 
 
 def _build_choices(question: Question, item: dict) -> list[Choice]:
@@ -390,8 +515,12 @@ def import_quiz(user, request_id: int) -> Quiz:
         with transaction.atomic():
             quiz = Quiz.objects.create(user=user, request=quiz_request, name=quiz_request.name, description=data["description"].strip())
             for order, item in enumerate(data["questions"], start=1):
-                question = Question.objects.create(quiz=quiz, order=order, question_type=item["type"], text=item["question"].strip(), explanation=item["explanation"].strip())
-                Choice.objects.bulk_create(_build_choices(question, item))
+                question = Question.objects.create(
+                    quiz=quiz, order=order, question_type=item["type"], text=item["question"].strip(),
+                    explanation=item["explanation"].strip(), accepted_answers=[answer.strip() for answer in item.get("accepted_answers", [])],
+                )
+                if not question.expects_text:
+                    Choice.objects.bulk_create(_build_choices(question, item))
             quiz_request.status = QuizRequest.Status.IMPORTED
             quiz_request.error_message = ""
             quiz_request.save(update_fields=["status", "error_message", "updated_at"])
@@ -418,24 +547,35 @@ def search_quizzes(user, query: str = ""):
 
 # ---------- Taking a quiz ----------
 
-def is_correct_choice(question: Question, choice_id: int) -> bool | None:
-    """Whether choice_id is the right answer to this question. None if it isn't one of this question's options.
+def grade_answer(question: Question, answer: int | list[int] | str | None) -> bool | None:
+    """Grade an answer, or return None if it is missing or invalid for this question."""
+    if question.expects_text:
+        if not isinstance(answer, str) or not answer.strip() or len(answer) > ANSWER_MAX_LENGTH or _has_bad_characters(answer):
+            return None
+        accepted = question.accepted_answers
+        if not isinstance(accepted, list) or not accepted or not all(isinstance(text, str) and text.strip() for text in accepted):
+            return None
+        return _normalize_answer(answer) in {_normalize_answer(text) for text in accepted}
 
-    Looking the choice up through the question means an ID from another question or quiz is refused.
-    """
-    choice = question.choices.filter(id=choice_id).first()
-    return None if choice is None else choice.is_correct
+    choices = {choice.id: choice.is_correct for choice in question.choices.all()}
+    if question.question_type == Question.QuestionType.MULTIPLE_SELECT:
+        if not isinstance(answer, list) or not answer or not all(type(choice_id) is int for choice_id in answer):
+            return None
+        selected = set(answer)
+        if len(selected) != len(answer) or not selected <= choices.keys():
+            return None
+        return selected == {choice_id for choice_id, correct in choices.items() if correct}
+    return choices.get(answer) if type(answer) is int else None
 
 
-def count_correct(quiz: Quiz, answers: dict[int, int]) -> int:
-    """How many answers ({question id: chosen choice id}) are right."""
-    # One query: the right choice of every question in this quiz.
-    correct = dict(Choice.objects.filter(question__quiz=quiz, is_correct=True).values_list("question_id", "id"))
-    return sum(1 for question_id, choice_id in answers.items() if correct.get(question_id) == choice_id)
+def count_correct(quiz: Quiz, answers: dict[int, int | list[int] | str]) -> int:
+    """Count correctly answered questions in this quiz."""
+    questions = quiz.questions.prefetch_related("choices")
+    return sum(grade_answer(question, answers[question.id]) is True for question in questions if question.id in answers)
 
 
-def record_attempt(user, quiz: Quiz, answers: dict[int, int]) -> QuizAttempt:
-    """Save the score of a finished quiz (answers: {question id: chosen choice id}) and report it to PTM."""
+def record_attempt(user, quiz: Quiz, answers: dict[int, int | list[int] | str]) -> QuizAttempt:
+    """Save the score of a finished quiz and report it to PTM."""
     with transaction.atomic():
         attempt = QuizAttempt.objects.create(user=user, quiz=quiz, score=count_correct(quiz, answers), total=quiz.questions.count())
         progress_services.record_event(
@@ -464,7 +604,7 @@ def _delete_request_files(stamp: str) -> None:
         return
     try:
         notes_folder = safe_path("notes", stamp)
-        files = [safe_path("requests", f"{stamp}-quiz.json"), safe_path("quizzes", f"{stamp}-quiz.json")]
+        files = [safe_path(folder, f"{stamp}-quiz.json") for folder in ("requests", "notebooklm_requests", "quizzes")]
     except QuizRequestError:
         return  # CODEX_SOURCES_DIR not set up: there are no files to remove.
     shutil.rmtree(notes_folder, ignore_errors=True)

@@ -50,14 +50,16 @@ class CreateQuizRequestTests(TestCase):
         return create_quiz_request(self.user, **values)
 
     def test_creates_request_exports_notes_and_writes_json(self):
-        quiz_request = self.create(note_ids=[], folder_ids=[self.folder.id])
+        quiz_request = self.create(note_ids=[], folder_ids=[self.folder.id], difficulty="hard")
 
         self.assertEqual(quiz_request.stamp, STAMP)
+        quiz_request.refresh_from_db()
+        self.assertEqual(quiz_request.difficulty, "hard")
         self.assertEqual(QuizRequest.objects.count(), 1)
         note_path = f"notes/{STAMP}/{self.note.id}-tools.md"
         self.assertEqual((self.sources / note_path).read_text(encoding="utf-8"), "# Tools\n\nShodan searches devices.")
         data = json.loads((self.sources / "requests" / f"{STAMP}-quiz.json").read_text(encoding="utf-8"))
-        self.assertEqual(data, {"name": "OSINT basics", "notes": [note_path], "allow-materials": False, "number-of-questions": 10, "question-types": ["multiple-choice", "true-or-false"], "output": f"quizzes/{STAMP}-quiz.json"})
+        self.assertEqual(data, {"name": "OSINT basics", "notes": [note_path], "allow-materials": False, "number-of-questions": 10, "difficulty": "hard", "question-types": ["multiple-choice", "true-or-false"], "output": f"quizzes/{STAMP}-quiz.json"})
         self.assertFalse(list((self.sources / "requests").glob("*.tmp")))
 
     def test_dangerous_note_title_stays_inside_notes_folder(self):
@@ -67,6 +69,11 @@ class CreateQuizRequestTests(TestCase):
         exported = list((self.sources / "notes" / STAMP).iterdir())
         self.assertEqual([path.name for path in exported], [f"{evil.id}-evil.md"])
         self.assertFalse((self.sources.parent / "evil.md").exists())
+
+    def test_exports_the_selected_question_types(self):
+        self.create(allow_true_false=False, allow_multiple_select=True, allow_fill_in_the_blank=True, allow_short_answer=True)
+        data = json.loads((self.sources / "requests" / f"{STAMP}-quiz.json").read_text(encoding="utf-8"))
+        self.assertEqual(data["question-types"], ["multiple-choice", "multiple-select", "fill-in-the-blank", "short-answer"])
 
     def test_safe_path_refuses_path_outside_sources(self):
         with self.assertRaises(QuizRequestError):

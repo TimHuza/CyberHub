@@ -4,3 +4,4 @@ markdown-it-py
 Pygments
 nh3
 ollama
+notebooklm-py[browser]==0.8.7

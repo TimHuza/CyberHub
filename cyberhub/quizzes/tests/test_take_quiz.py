@@ -4,8 +4,8 @@ from django.shortcuts import resolve_url
 from django.test import TestCase
 from django.urls import reverse
 
-from quizzes.models import Choice, Question, Quiz
-from quizzes.services import count_correct, is_correct_choice
+from quizzes.models import Choice, Question, Quiz, QuizAttempt
+from quizzes.services import count_correct, grade_answer
 
 User = get_user_model()
 
@@ -32,13 +32,13 @@ class TakeQuizServiceTests(TestCase):
         cls.quiz = make_quiz(User.objects.create_user(username="owner", password="test-pass-123"))
         cls.first = cls.quiz.questions.get(order=1)
 
-    def test_is_correct_choice(self):
-        self.assertIs(is_correct_choice(self.first, choice(self.quiz, 1, "theHarvester").id), True)
-        self.assertIs(is_correct_choice(self.first, choice(self.quiz, 1, "Nmap").id), False)
+    def test_grade_single_choice(self):
+        self.assertIs(grade_answer(self.first, choice(self.quiz, 1, "theHarvester").id), True)
+        self.assertIs(grade_answer(self.first, choice(self.quiz, 1, "Nmap").id), False)
 
-    def test_is_correct_choice_refuses_another_questions_option(self):
-        self.assertIsNone(is_correct_choice(self.first, choice(self.quiz, 2, "False").id))
-        self.assertIsNone(is_correct_choice(self.first, 999999))
+    def test_grading_refuses_another_questions_option(self):
+        self.assertIsNone(grade_answer(self.first, choice(self.quiz, 2, "False").id))
+        self.assertIsNone(grade_answer(self.first, 999999))
 
     def test_count_correct(self):
         second = self.quiz.questions.get(order=2)
@@ -49,6 +49,10 @@ class TakeQuizServiceTests(TestCase):
     def test_count_correct_ignores_right_choice_given_to_the_wrong_question(self):
         second = self.quiz.questions.get(order=2)
         self.assertEqual(count_correct(self.quiz, {second.id: choice(self.quiz, 1, "theHarvester").id}), 0)
+
+    def test_invalid_stored_answer_key_does_not_crash_grading(self):
+        question = Question(question_type=Question.QuestionType.SHORT_ANSWER, accepted_answers=[42])
+        self.assertIsNone(grade_answer(question, "42"))
 
 
 class TakeQuizViewTests(TestCase):
@@ -148,6 +152,39 @@ class TakeQuizViewTests(TestCase):
         self.client.post(self.url("start"))
         self.client.post(self.url("next"))
         self.assertEqual(self.progress()["position"], 0)
+
+    def test_new_question_types_can_be_answered_and_recorded(self):
+        multiple = Question.objects.create(quiz=self.quiz, order=3, question_type=Question.QuestionType.MULTIPLE_SELECT, text="Select red and blue.")
+        red = Choice.objects.create(question=multiple, order=1, text="Red", is_correct=True)
+        blue = Choice.objects.create(question=multiple, order=2, text="Blue", is_correct=True)
+        green = Choice.objects.create(question=multiple, order=3, text="Green")
+        blank = Question.objects.create(quiz=self.quiz, order=4, question_type=Question.QuestionType.FILL_IN_THE_BLANK, text="Earth is the ___ planet from the Sun.", accepted_answers=["third", "3rd"])
+        short = Question.objects.create(quiz=self.quiz, order=5, question_type=Question.QuestionType.SHORT_ANSWER, text="Name Earth's nearest star.", accepted_answers=["the Sun", "Sun"])
+
+        self.assertFalse(grade_answer(multiple, [red.id]))
+        self.assertFalse(grade_answer(multiple, [red.id, blue.id, green.id]))
+        self.assertIsNone(grade_answer(multiple, [red.id, red.id]))
+        self.client.post(self.url("start"))
+        self.answer(1, "theHarvester")
+        self.client.post(self.url("next"))
+        self.answer(2, "False")
+        self.client.post(self.url("next"))
+        self.assertContains(self.client.get(self.url("take")), "Select all that apply.")
+        response = self.client.post(self.url("take"), {"choice": [blue.id, red.id]}, follow=True)
+        self.assertContains(response, "That's right!")
+        self.client.post(self.url("next"))
+        self.assertNotContains(self.client.get(self.url("take")), "3rd")
+        blank_answer = {"question_id": blank.id, "answer": "3RD"}
+        response = self.client.post(self.url("take"), blank_answer, follow=True)
+        self.assertContains(response, "That's right!")
+        self.client.post(self.url("next"))
+        self.client.post(self.url("take"), blank_answer)
+        self.assertNotIn(str(short.id), self.progress()["answers"])
+        response = self.client.post(self.url("take"), {"question_id": short.id, "answer": "  THE   SUN  "}, follow=True)
+        self.assertContains(response, "That's right!")
+        response = self.client.post(self.url("next"), follow=True)
+        self.assertEqual(response.context["score"], 5)
+        self.assertEqual(QuizAttempt.objects.get(quiz=self.quiz).score, 5)
 
     # --- Finishing ---
 

@@ -38,6 +38,21 @@ def tf_question(**changes) -> dict:
     return question
 
 
+def multiple_select_question() -> dict:
+    question = mc_question(type="multiple-select", question="Select both colors.")
+    question["options"] = [
+        {"text": "Red", "correct": True}, {"text": "Blue", "correct": True},
+        {"text": "One", "correct": False}, {"text": "Two", "correct": False},
+    ]
+    return question
+
+
+def written_question(question_type="fill-in-the-blank", **changes) -> dict:
+    question = {"type": question_type, "question": "Earth is the ___ planet from the Sun.", "accepted_answers": ["third", "3rd"], "explanation": "Earth is third in order from the Sun."}
+    question.update(changes)
+    return question
+
+
 def quiz_data(questions: list, **changes) -> dict:
     data = {"description": "OSINT basics.", "questions": questions}
     data.update(changes)
@@ -59,6 +74,19 @@ class ValidateQuizDataTests(SimpleTestCase):
 
     def test_valid_quiz_has_no_problems(self):
         self.assertEqual(self.problems_for(quiz_data([mc_question(), tf_question()])), [])
+
+    def test_multiple_select_requires_more_than_one_correct_choice(self):
+        self.quiz_request.allow_multiple_select = True
+        self.assertEqual(self.problems_for(quiz_data([multiple_select_question(), tf_question()])), [])
+        self.assertProblem(quiz_data([mc_question(type="multiple-select"), tf_question()]), "two or three options must be correct")
+
+    def test_written_questions_require_a_valid_answer_key(self):
+        self.quiz_request.allow_fill_in_the_blank = True
+        self.quiz_request.allow_short_answer = True
+        self.assertProblem(quiz_data([written_question(accepted_answers=[]), tf_question()]), '"accepted_answers" must be a list')
+        self.assertProblem(quiz_data([written_question(accepted_answers=["third", " THIRD "]), tf_question()]), "two accepted answers have the same text")
+        self.assertProblem(quiz_data([written_question(question="A sentence without a blank."), tf_question()]), "must contain one blank")
+        self.assertEqual(self.problems_for(quiz_data([written_question(), written_question("short-answer", question="What is Earth's position from the Sun?")])), [])
 
     def test_top_level_must_be_an_object(self):
         self.assertProblem([mc_question(), tf_question()], "must be a JSON object")
@@ -216,6 +244,21 @@ class ImportQuizTests(TestCase):
         last = quiz.questions.get(order=8)
         self.assertEqual(last.question_type, "true-or-false")
         self.assertEqual([(c.text, c.is_correct) for c in last.choices.all()], [("True", False), ("False", True)])
+
+    def test_imports_multiple_select_and_written_answers(self):
+        self.quiz_request.allow_multiple_select = True
+        self.quiz_request.allow_fill_in_the_blank = True
+        self.quiz_request.allow_short_answer = True
+        self.quiz_request.save()
+        self.valid_data["questions"][:3] = [multiple_select_question(), written_question(), written_question("short-answer", question="What is Earth's position from the Sun?")]
+        self.write_quiz_file(self.valid_data)
+
+        quiz = import_quiz(self.user, self.quiz_request.id)
+        multiple, blank, short = list(quiz.questions.all())[:3]
+        self.assertEqual(multiple.choices.filter(is_correct=True).count(), 2)
+        for question in (blank, short):
+            self.assertEqual(question.accepted_answers, ["third", "3rd"])
+            self.assertFalse(question.choices.exists())
 
     def test_accepts_file_with_bom(self):
         self.write_quiz_file(b"\xef\xbb\xbf" + json.dumps(self.valid_data).encode("utf-8"))

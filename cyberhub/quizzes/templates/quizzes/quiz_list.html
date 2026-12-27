@@ -124,20 +124,28 @@
 
         <div class="row g-3">
           <div class="col-sm-6">
-            <label class="form-label" for="id_number_of_questions">Number of questions (8–15)</label>
-            <input class="form-control{% if form.number_of_questions.errors %} is-invalid{% endif %}" id="id_number_of_questions" type="number" name="number_of_questions" min="8" max="15" required value="{{ form.number_of_questions.value|default:'' }}">
-            {% for error in form.number_of_questions.errors %}<div class="invalid-feedback">{{ error }}</div>{% endfor %}
+            <label class="form-label" for="{{ form.number_of_questions.id_for_label }}">{{ form.number_of_questions.label }}</label>
+            {{ form.number_of_questions }}
+            {% if form.number_of_questions.errors %}
+              <div id="{{ form.number_of_questions.auto_id }}_error" class="invalid-feedback d-block">{% for error in form.number_of_questions.errors %}<div>{{ error }}</div>{% endfor %}</div>
+            {% endif %}
           </div>
 
-          <fieldset class="col-sm-6">
-            <legend class="form-label fs-6">Question types</legend>
-            <div class="form-check">
-              <input class="form-check-input" type="checkbox" name="allow_multiple_choice" id="id_allow_multiple_choice"{% if form.allow_multiple_choice.value %} checked{% endif %}>
-              <label class="form-check-label" for="id_allow_multiple_choice">Multiple choice</label>
-            </div>
-            <div class="form-check">
-              <input class="form-check-input" type="checkbox" name="allow_true_false" id="id_allow_true_false"{% if form.allow_true_false.value %} checked{% endif %}>
-              <label class="form-check-label" for="id_allow_true_false">True or false</label>
+          <div class="col-sm-6">
+            <label class="form-label" for="{{ form.difficulty.id_for_label }}">{{ form.difficulty.label }}</label>
+            {{ form.difficulty }}
+            {% if form.difficulty.errors %}
+              <div id="{{ form.difficulty.auto_id }}_error" class="invalid-feedback d-block">{% for error in form.difficulty.errors %}<div>{{ error }}</div>{% endfor %}</div>
+            {% endif %}
+          </div>
+
+          <fieldset class="col-12">
+            <legend class="form-label fs-6">Question Types</legend>
+            <div class="d-flex flex-wrap gap-2">
+              {% for option in form.question_type_options %}
+                <input class="btn-check" type="checkbox" name="{{ option.html_name }}" id="{{ option.id_for_label }}"{% if option.value %} checked{% endif %}>
+                <label class="btn btn-outline-secondary rounded-pill" for="{{ option.id_for_label }}">{{ option.label }}</label>
+              {% endfor %}
             </div>
           </fieldset>
         </div>
@@ -146,6 +154,13 @@
           <input class="form-check-input" type="checkbox" role="switch" name="allow_materials" id="id_allow_materials"{% if form.allow_materials.value %} checked{% endif %}>
           <label class="form-check-label" for="id_allow_materials">Allow course materials</label>
         </div>
+        {% if form.show_notebooklm %}
+          <div class="form-check mt-3">
+            <input class="form-check-input" type="checkbox" name="{{ form.send_to_notebooklm.html_name }}" id="{{ form.send_to_notebooklm.id_for_label }}" aria-describedby="notebooklm-help"{% if form.send_to_notebooklm.value %} checked{% endif %}>
+            <label class="form-check-label" for="{{ form.send_to_notebooklm.id_for_label }}">{{ form.send_to_notebooklm.label }}</label>
+            <div class="form-text" id="notebooklm-help">Google NotebookLM receives the selected notes. Choose Multiple Choice as the only question type.</div>
+          </div>
+        {% endif %}
       </div>
 
       <div class="modal-footer">

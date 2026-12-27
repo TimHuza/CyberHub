@@ -6,6 +6,16 @@ from . import services as quiz_services
 from .models import MAX_QUESTIONS, MIN_QUESTIONS, QuizRequest
 
 DEFAULT_QUESTIONS = 10
+QUESTION_COUNT_CHOICES = [
+    (MIN_QUESTIONS, "Fewer"),
+    (DEFAULT_QUESTIONS, "Standard (Default)"),
+    (MAX_QUESTIONS, "More"),
+]
+DIFFICULTY_CHOICES = [
+    (QuizRequest.Difficulty.EASY, "Easy"),
+    (QuizRequest.Difficulty.MEDIUM, "Medium (Default)"),
+    (QuizRequest.Difficulty.HARD, "Hard"),
+]
 
 
 class CreateQuizForm(forms.Form):
@@ -18,13 +28,24 @@ class CreateQuizForm(forms.Form):
     # Choices are filled in __init__ from the user's own folders and notes.
     folder_ids = forms.TypedMultipleChoiceField(label="Folders", coerce=int, required=False, widget=forms.CheckboxSelectMultiple)
     note_ids = forms.TypedMultipleChoiceField(label="Notes", coerce=int, required=False, widget=forms.CheckboxSelectMultiple)
-    number_of_questions = forms.IntegerField(min_value=MIN_QUESTIONS, max_value=MAX_QUESTIONS, initial=DEFAULT_QUESTIONS)
-    allow_multiple_choice = forms.BooleanField(label="Multiple choice", required=False, initial=True)
-    allow_true_false = forms.BooleanField(label="True or false", required=False)
+    number_of_questions = forms.TypedChoiceField(label="Number of Questions", choices=QUESTION_COUNT_CHOICES, coerce=int, initial=DEFAULT_QUESTIONS, widget=forms.Select(attrs={"class": "form-select"}))
+    difficulty = forms.ChoiceField(label="Level of Difficulty", choices=DIFFICULTY_CHOICES, initial=QuizRequest.Difficulty.MEDIUM, widget=forms.Select(attrs={"class": "form-select"}))
+    allow_multiple_choice = forms.BooleanField(label="Multiple Choice", required=False, initial=True)
+    allow_multiple_select = forms.BooleanField(label="Multiple Select", required=False, initial=True)
+    allow_fill_in_the_blank = forms.BooleanField(label="Fill in the Blank", required=False)
+    allow_short_answer = forms.BooleanField(label="Short Answer", required=False)
     allow_materials = forms.BooleanField(label="Allow course materials", required=False)
+    send_to_notebooklm = forms.BooleanField(label="Send selected notes to NotebookLM", required=False)
+
+    question_type_fields = ("allow_multiple_choice", "allow_multiple_select", "allow_fill_in_the_blank", "allow_short_answer")
+
+    @property
+    def question_type_options(self):
+        return [self[name] for name in self.question_type_fields]
 
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
+        self.show_notebooklm = quiz_services.can_send_to_notebooklm(user)
         # Read through NTT's services, never notes.models (CLAUDE.md integration rule).
         # Kept on the form so the template can draw the folder/note tree without querying again.
         self.user_folders = list(notes_services.get_folders(user))
@@ -37,7 +58,7 @@ class CreateQuizForm(forms.Form):
     def clean(self):
         # add_error (not raise) so every problem is shown at once, not one per submit.
         cleaned_data = super().clean()
-        if not cleaned_data.get("allow_multiple_choice") and not cleaned_data.get("allow_true_false"):
+        if not any(cleaned_data.get(name) for name in self.question_type_fields):
             self.add_error(None, "Choose at least one question type.")
         # Skip this check if a field already failed, so the user only sees the real problem.
         if "folder_ids" in cleaned_data and "note_ids" in cleaned_data and not cleaned_data["folder_ids"] and not cleaned_data["note_ids"]:
