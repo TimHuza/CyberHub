@@ -68,7 +68,7 @@ class CreateQuizFormTests(TestCase):
 
     def make_form(self, **changes):
         """A valid submission, with any field replaced by the test's changes."""
-        data = {"name": "OSINT basics", "folder_ids": [str(self.folder.id)], "note_ids": [], "number_of_questions": "10", "allow_multiple_choice": "on"}
+        data = {"name": "OSINT basics", "folder_ids": [str(self.folder.id)], "note_ids": [], "number_of_questions": "10", "difficulty": "medium", "allow_multiple_choice": "on"}
         data.update(changes)
         # A browser sends nothing at all for an unticked checkbox, so drop fields set to None.
         data = {key: value for key, value in data.items() if value is not None}
@@ -80,7 +80,7 @@ class CreateQuizFormTests(TestCase):
         self.assertEqual(form.cleaned_data["folder_ids"], [self.folder.id])
         self.assertEqual(form.cleaned_data["note_ids"], [self.note.id])
         self.assertTrue(form.cleaned_data["allow_multiple_choice"])
-        self.assertFalse(form.cleaned_data["allow_true_false"])
+        self.assertFalse(form.cleaned_data["allow_multiple_select"])
 
     def test_other_users_folder_is_rejected(self):
         form = self.make_form(folder_ids=[str(self.other_folder.id)])
@@ -102,10 +102,28 @@ class CreateQuizFormTests(TestCase):
         self.assertFalse(form.is_valid())
         self.assertIn("Choose at least one question type.", form.non_field_errors())
 
-    def test_question_count_limits(self):
-        for count, expected in [("7", False), ("8", True), ("15", True), ("16", False)]:
+    def test_each_new_type_can_be_selected_by_itself(self):
+        for field in ("allow_multiple_select", "allow_fill_in_the_blank", "allow_short_answer"):
+            with self.subTest(field=field):
+                form = self.make_form(allow_multiple_choice=None, **{field: "on"})
+                self.assertTrue(form.is_valid(), form.errors)
+                self.assertTrue(form.cleaned_data[field])
+
+    def test_question_count_choices(self):
+        for count, expected in [("7", False), ("8", True), ("9", False), ("10", True), ("15", True), ("16", False)]:
             with self.subTest(count=count):
-                self.assertEqual(self.make_form(number_of_questions=count).is_valid(), expected)
+                form = self.make_form(number_of_questions=count)
+                self.assertEqual(form.is_valid(), expected)
+                if expected:
+                    self.assertEqual(form.cleaned_data["number_of_questions"], int(count))
+
+    def test_difficulty_choices(self):
+        for difficulty in ("easy", "medium", "hard"):
+            with self.subTest(difficulty=difficulty):
+                form = self.make_form(difficulty=difficulty)
+                self.assertTrue(form.is_valid(), form.errors)
+                self.assertEqual(form.cleaned_data["difficulty"], difficulty)
+        self.assertIn("difficulty", self.make_form(difficulty="unknown").errors)
 
     def test_choices_list_only_own_folders_and_notes(self):
         form = CreateQuizForm(user=self.user)

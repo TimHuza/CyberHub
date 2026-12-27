@@ -23,6 +23,9 @@ load_dotenv(BASE_DIR / ".env")
 
 # Folder Codex works in (outside the repo). Empty = export/import of Codex files disabled.
 CODEX_SOURCES_DIR = os.environ.get("CODEX_SOURCES_DIR", "")
+QEF_NOTEBOOKLM_NOTEBOOK_ID = os.environ.get("QEF_NOTEBOOKLM_NOTEBOOK_ID", "").strip()
+QEF_NOTEBOOKLM_PROFILE = os.environ.get("QEF_NOTEBOOKLM_PROFILE", "default").strip()
+QEF_NOTEBOOKLM_USER_ID = os.environ.get("QEF_NOTEBOOKLM_USER_ID", "").strip()
 
 OLLAMA_HOST = "http://127.0.0.1:11434"
 OLLAMA_TIMEOUT = 120

@@ -38,7 +38,7 @@ class QuizViewTests(TestCase):
         self.client.force_login(self.user)
 
     def valid_data(self):
-        return {"name": "OSINT basics", "folder_ids": [str(self.folder.id)], "number_of_questions": "10", "allow_multiple_choice": "on"}
+        return {"name": "OSINT basics", "folder_ids": [str(self.folder.id)], "number_of_questions": "10", "difficulty": "hard", "allow_multiple_choice": "on"}
 
     # --- Access rules ---
 
@@ -62,6 +62,12 @@ class QuizViewTests(TestCase):
         self.assertContains(response, "My quiz")
         self.assertNotContains(response, "Their quiz")
         self.assertContains(response, 'name="note_ids" value="%d"' % self.note.id)
+        self.assertContains(response, '<option value="10" selected>Standard (Default)</option>', html=True)
+        self.assertContains(response, '<option value="medium" selected>Medium (Default)</option>', html=True)
+        self.assertContains(response, '<input class="btn-check" type="checkbox" name="allow_multiple_select" id="id_allow_multiple_select" checked>', html=True)
+        self.assertContains(response, "Fill in the Blank")
+        self.assertContains(response, "Short Answer")
+        self.assertNotContains(response, 'name="allow_true_false"')
         self.assertFalse(response.context["open_create_modal"])
 
     def test_notes_tree_puts_subfolders_under_their_parent(self):
@@ -78,7 +84,38 @@ class QuizViewTests(TestCase):
         response = self.client.post(CREATE_URL, self.valid_data(), follow=True)
         self.assertRedirects(response, LIST_URL)
         self.assertContains(response, "was created")
-        create.assert_called_once_with(self.user, name="OSINT basics", folder_ids=[self.folder.id], note_ids=[], number_of_questions=10, allow_multiple_choice=True, allow_true_false=False, allow_materials=False)
+        create.assert_called_once_with(self.user, name="OSINT basics", folder_ids=[self.folder.id], note_ids=[], number_of_questions=10, difficulty="hard", allow_multiple_choice=True, allow_multiple_select=False, allow_fill_in_the_blank=False, allow_short_answer=False, allow_materials=False, send_to_notebooklm=False)
+
+    @override_settings(QEF_NOTEBOOKLM_NOTEBOOK_ID="", QEF_NOTEBOOKLM_PROFILE="default")
+    def test_notebooklm_requires_a_configured_notebook(self):
+        with self.settings(QEF_NOTEBOOKLM_USER_ID=str(self.user.pk)):
+            response = self.client.post(CREATE_URL, {**self.valid_data(), "send_to_notebooklm": "on"})
+
+        self.assertContains(response, "NotebookLM needs a configured notebook ID and signed-in profile.")
+        self.assertFalse(QuizRequest.objects.filter(name="OSINT basics").exists())
+
+    @override_settings(QEF_NOTEBOOKLM_NOTEBOOK_ID="notebook-id", QEF_NOTEBOOKLM_PROFILE="study")
+    def test_notebooklm_rejects_unsupported_question_types(self):
+        data = {**self.valid_data(), "send_to_notebooklm": "on", "allow_multiple_select": "on"}
+        with self.settings(QEF_NOTEBOOKLM_USER_ID=str(self.user.pk)):
+            response = self.client.post(CREATE_URL, data)
+
+        self.assertContains(response, "For NotebookLM, choose Multiple Choice as the only question type.")
+        self.assertFalse(QuizRequest.objects.filter(name="OSINT basics").exists())
+
+    @override_settings(QEF_NOTEBOOKLM_NOTEBOOK_ID="notebook-id", QEF_NOTEBOOKLM_PROFILE="study")
+    def test_notebooklm_is_hidden_and_rejects_requests_from_other_accounts(self):
+        former_username = self.other_user.username
+        self.other_user.username = "renamed-owner"
+        self.other_user.save(update_fields=["username"])
+        self.user.username = former_username
+        self.user.save(update_fields=["username"])
+
+        with self.settings(QEF_NOTEBOOKLM_USER_ID=str(self.other_user.pk)):
+            self.assertNotContains(self.client.get(LIST_URL), 'name="send_to_notebooklm"')
+            response = self.client.post(CREATE_URL, {**self.valid_data(), "send_to_notebooklm": "on"})
+        self.assertContains(response, "NotebookLM generation is not available for this CyberHub account.")
+        self.assertFalse(QuizRequest.objects.filter(name="OSINT basics").exists())
 
     @mock.patch("quizzes.views.create_quiz_request")
     def test_invalid_create_reopens_popup_without_calling_service(self, create):
@@ -95,6 +132,7 @@ class QuizViewTests(TestCase):
         data = {**self.valid_data(), "number_of_questions": "99"}
         response = self.client.post(CREATE_URL, data)
         self.assertTrue(response.context["notes_tree"][0]["checked"])
+        self.assertContains(response, '<option value="hard" selected>Hard</option>', html=True)
         create.assert_not_called()
 
     @mock.patch("quizzes.views.create_quiz_request", side_effect=QuizRequestError("Quiz generation is not set up: CODEX_SOURCES_DIR is empty."))

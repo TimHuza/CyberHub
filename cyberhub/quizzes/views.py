@@ -11,7 +11,7 @@ from progress import services as progress_services
 
 from .forms import CreateQuizForm, UploadQuizForm
 from .models import Question
-from .services import QuizImportError, QuizRequestError, active_quizzes, active_requests, binned_requests, count_correct, create_quiz_request, delete_quiz_request, import_quiz, importable_requests, is_correct_choice, mark_ready_requests, move_to_bin, record_attempt, restore_from_bin, search_quizzes, toggle_pin
+from .services import ANSWER_MAX_LENGTH, QuizImportError, QuizRequestError, active_quizzes, active_requests, binned_requests, count_correct, create_quiz_request, delete_quiz_request, grade_answer, import_quiz, importable_requests, mark_ready_requests, move_to_bin, record_attempt, restore_from_bin, search_quizzes, toggle_pin
 
 
 def _notes_tree(form):
@@ -71,7 +71,7 @@ def quiz_list(request):
 @login_required
 @require_POST
 def quiz_create(request):
-    """Handle the Create Quiz pop-up: validate, write the request for Codex, then go back to the list."""
+    """Validate and save the Create Quiz request, then return to the list."""
     form = CreateQuizForm(request.POST, user=request.user)
     if form.is_valid():
         try:
@@ -80,7 +80,10 @@ def quiz_create(request):
             # The service's messages are written to be safe to show (see QuizRequestError).
             form.add_error(None, str(error))
         else:
-            messages.success(request, f"Quiz “{quiz_request.name}” was created.")
+            if quiz_request.notebooklm_notebook_id:
+                messages.success(request, f"Quiz “{quiz_request.name}” was queued for NotebookLM.")
+            else:
+                messages.success(request, f"Quiz “{quiz_request.name}” was created.")
             return redirect("quizzes:list")
     # Not redirecting here on purpose: re-rendering keeps what the user typed and shows the errors.
     return _render_quiz_list(request, form, open_create_modal=True)
@@ -143,7 +146,7 @@ def quiz_start(request, pk):
 @login_required
 @require_http_methods(["GET", "POST"])
 def quiz_take(request, pk):
-    """GET: show the current question (with feedback once answered). POST: answer it with one option."""
+    """Show the current question, store its first valid answer, and show feedback."""
     quiz = get_object_or_404(active_quizzes(request.user), pk=pk)
     progress = request.session.get(_progress_key(quiz.id))
     questions = list(quiz.questions.prefetch_related("choices"))
@@ -153,35 +156,51 @@ def quiz_take(request, pk):
     if position >= len(questions):
         return redirect("quizzes:result", pk=quiz.id)
     question = questions[position]
-    chosen_id = progress["answers"].get(str(question.id))
+    answer = progress["answers"].get(str(question.id))
+    multiple_select = question.question_type == Question.QuestionType.MULTIPLE_SELECT
 
     if request.method == "POST":
         # A second answer to the same question (e.g. the form sent twice) is ignored: the first one counts.
-        if chosen_id is None:
-            try:
-                choice_id = int(request.POST.get("choice", ""))
-            except ValueError:
-                choice_id = None
-            if choice_id is not None and is_correct_choice(question, choice_id) is not None:
-                progress["answers"][str(question.id)] = choice_id
+        if answer is None:
+            if question.expects_text:
+                if request.POST.get("question_id") != str(question.id):
+                    return redirect("quizzes:take", pk=quiz.id)
+                submitted = request.POST.get("answer", "").strip()
+                error = f"Enter an answer of 1 to {ANSWER_MAX_LENGTH} characters."
+            elif multiple_select:
+                try:
+                    submitted = [int(value) for value in request.POST.getlist("choice")]
+                except ValueError:
+                    submitted = None
+                error = "Select one or more of the options."
+            else:
+                try:
+                    submitted = int(request.POST.get("choice", ""))
+                except ValueError:
+                    submitted = None
+                error = "Choose one of the options."
+            if grade_answer(question, submitted) is not None:
+                progress["answers"][str(question.id)] = submitted
                 # Changing a dict inside the session isn't noticed by Django on its own.
                 request.session.modified = True
             else:
-                messages.error(request, "Choose one of the options.")
+                messages.error(request, error)
         # Redirect so refreshing the page shows the feedback again instead of re-sending the answer.
         return redirect("quizzes:take", pk=quiz.id)
 
-    choices = list(question.choices.all())
     context = {
         "quiz": quiz,
         "question": question,
-        "choices": choices,
+        "choices": question.choices.all(),
+        "multiple_select": multiple_select,
+        "answer_max_length": ANSWER_MAX_LENGTH,
         "number": position + 1,
         "total": len(questions),
         "is_last": position + 1 == len(questions),
-        "answered": chosen_id is not None,
-        "chosen_id": chosen_id,
-        "answered_correctly": any(choice.id == chosen_id and choice.is_correct for choice in choices),
+        "answered": answer is not None,
+        "answer": answer,
+        "selected_ids": answer if multiple_select and answer is not None else [answer],
+        "answered_correctly": grade_answer(question, answer) is True,
     }
     return render(request, "quizzes/quiz_take.html", context)
 
@@ -202,7 +221,7 @@ def quiz_next(request, pk):
         # Leaving the last question finishes the quiz. Position can't move past the end,
         # so a second click or a refresh never saves the same attempt twice.
         if progress["position"] == len(question_ids):
-            answers = {int(question_id): choice_id for question_id, choice_id in progress["answers"].items()}
+            answers = {int(question_id): answer for question_id, answer in progress["answers"].items()}
             record_attempt(request.user, quiz, answers)
     # quiz_take sends the user on to the result after the last question.
     return redirect("quizzes:take", pk=quiz.id)
@@ -219,7 +238,7 @@ def quiz_result(request, pk):
     total = quiz.questions.count()
     if progress["position"] < total:
         return redirect("quizzes:take", pk=quiz.id)
-    answers = {int(question_id): choice_id for question_id, choice_id in progress["answers"].items()}
+    answers = {int(question_id): answer for question_id, answer in progress["answers"].items()}
     return render(request, "quizzes/quiz_result.html", {"quiz": quiz, "score": count_correct(quiz, answers), "total": total})
 
 

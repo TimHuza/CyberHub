@@ -22,26 +22,44 @@
   <p class="qef-question-text text-break">{{ question.text }}</p>
 
   {% if not answered %}
-    {# Each option is its own submit button, so one click answers (no JavaScript needed). #}
     <form method="post" action="{% url 'quizzes:take' quiz.id %}">
       {% csrf_token %}
-      {% for choice in choices %}
-        <button class="qef-choice qef-choice-button text-break" type="submit" name="choice" value="{{ choice.id }}">{{ choice.text }}</button>
-      {% endfor %}
+      {% if question.expects_text %}
+        <input type="hidden" name="question_id" value="{{ question.id }}">
+        <label class="form-label" for="quiz-answer">Your answer</label>
+        <input class="form-control mb-3" type="text" name="answer" id="quiz-answer" maxlength="{{ answer_max_length }}" required>
+        <button class="btn btn-accent" type="submit">Check answer</button>
+      {% elif multiple_select %}
+        <fieldset class="mb-3">
+          <legend class="fs-6">Select all that apply.</legend>
+          {% for choice in choices %}
+            <label class="qef-choice d-block text-break"><input class="form-check-input me-2" type="checkbox" name="choice" value="{{ choice.id }}">{{ choice.text }}</label>
+          {% endfor %}
+        </fieldset>
+        <button class="btn btn-accent" type="submit">Check answer</button>
+      {% else %}
+        {% for choice in choices %}
+          <button class="qef-choice qef-choice-button text-break" type="submit" name="choice" value="{{ choice.id }}">{{ choice.text }}</button>
+        {% endfor %}
+      {% endif %}
     </form>
   {% else %}
-    {# The right option is always green; the chosen one is red if it was wrong. Icons and hidden text say the same for screen readers and colour-blind users. #}
+    {% if question.expects_text %}
+      <p class="text-break"><strong>Your answer</strong><br>{{ answer }}</p>
+      <p class="text-break"><strong>Accepted answers</strong><br>{{ question.accepted_answers|join:", " }}</p>
+    {% else %}
     <ul class="list-unstyled mb-0">
       {% for choice in choices %}
         {% if choice.is_correct %}
-          <li class="qef-choice qef-choice-correct text-break"><i class="fa-solid fa-check me-2" aria-hidden="true"></i>{{ choice.text }}<span class="visually-hidden"> (correct answer{% if choice.id == chosen_id %}, your answer{% endif %})</span></li>
-        {% elif choice.id == chosen_id %}
+          <li class="qef-choice qef-choice-correct text-break"><i class="fa-solid fa-check me-2" aria-hidden="true"></i>{{ choice.text }}<span class="{% if not multiple_select %}visually-hidden{% endif %}"> (correct answer{% if choice.id in selected_ids %}, your answer{% endif %})</span></li>
+        {% elif choice.id in selected_ids %}
           <li class="qef-choice qef-choice-wrong text-break"><i class="fa-solid fa-xmark me-2" aria-hidden="true"></i>{{ choice.text }}<span class="visually-hidden"> (your answer)</span></li>
         {% else %}
           <li class="qef-choice text-break">{{ choice.text }}</li>
         {% endif %}
       {% endfor %}
     </ul>
+    {% endif %}
 
     <div class="qef-feedback {% if answered_correctly %}qef-feedback-correct{% else %}qef-feedback-wrong{% endif %}" role="status">
       <p class="fw-semibold mb-1">{% if answered_correctly %}That's right!{% else %}Not quite.{% endif %}</p>
