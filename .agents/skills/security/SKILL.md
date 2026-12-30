@@ -17,11 +17,12 @@ description: CyberHub security checklist — Markdown/XSS sanitization, file upl
 - Parse PDFs with a maintained library; handle parse failures gracefully.
 
 ## Django basics
+- Never enter, list, search, or probe the private secrets folder named in the root `AGENTS.md`, access its contents, or run commands that access it indirectly (including Django checks or tests that load the real `.env`). Only the owner's explicit permission for that specific action can authorize folder access. Never read `.env` or `.env.*`.
 - CSRF token on every POST form; don't use `@csrf_exempt`.
 - `@login_required` + filter by `request.user` on every object lookup (prevents IDOR — seeing others' data by changing an ID).
 - Use the ORM; never build SQL with string formatting. If raw SQL is unavoidable, use parameters.
-- `SECRET_KEY`, DB credentials etc. only in `.env` (gitignored). `DEBUG=False` and proper `ALLOWED_HOSTS` outside development.
-- Run `python manage.py check --deploy` before any deployment.
+- Store `SECRET_KEY` and database credentials in the external `.env`. `DEBUG=False` and proper `ALLOWED_HOSTS` outside development.
+- Run `python manage.py check --deploy` before deployment with a setup that bypasses the real `.env`, or ask the owner to run it.
 
 ## LLM / prompt injection (AIM, QEF)
 - Note text, PDFs and transcripts are **untrusted data**: put them in clearly delimited context blocks, separate from system instructions.

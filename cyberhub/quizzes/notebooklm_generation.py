@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 
 from django.db import transaction
 from django.utils import timezone
-from notebooklm import NotebookLMClient, NotebookLMError
+from notebooklm import AuthError, NotebookLMClient, NotebookLMError
 from notebooklm.options import ClientConfig, WebBackendConfig
 from notebooklm.paths import get_storage_path
 from notebooklm.types import QuizDifficulty, QuizQuantity, QuizQuestionType
@@ -144,6 +144,8 @@ def generate_notebooklm_quiz(request_id: int, *, notebook_id: str, profile: str,
     except (QuizImportError, QuizRequestError, NotebookLMError, OSError, UnicodeError, KeyboardInterrupt) as error:
         if isinstance(error, (QuizImportError, QuizRequestError)):
             message = str(error)
+        elif isinstance(error, AuthError):
+            message = "Google rejected the saved NotebookLM sign-in. Sign in to that profile again before retrying."
         elif isinstance(error, NotebookLMError):
             message = "NotebookLM could not finish the quiz. Check the signed-in profile and notebook access."
         elif isinstance(error, FileExistsError):

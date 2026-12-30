@@ -19,6 +19,7 @@ Gather, without assuming anything:
 Prefer `--stat` first and read full diffs only where needed to understand intent. For large or generated files, the stat is enough.
 
 ## Secret & safety screening
+- Never enter, list, search, or probe the private secrets folder named in the root `AGENTS.md`, access its contents, or run commands that access it indirectly (including Django checks or tests that load the real `.env`). Only the owner's explicit permission for that specific action can authorize folder access. Never read `.env` or `.env.*`.
 Mark files as **exclude** if they look sensitive: `.env*`, `*.pem`, `*.key`, `id_rsa*`, `*.sqlite3`/`db.sqlite3`, credential/secret files, or diffs that contain things like `SECRET_KEY =`, `API_KEY`, tokens, or passwords with literal values. Never print secret values; name the file and line only.
 Also flag files that are unrelated to the main change, so the owner can decide.
 

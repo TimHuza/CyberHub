@@ -18,8 +18,8 @@ from dotenv import load_dotenv
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# Load variables from the .env file (next to manage.py) into os.environ.
-load_dotenv(BASE_DIR / ".env")
+# Load local settings from the .env file stored outside the repository.
+load_dotenv(Path(r"E:\Projects\k3Y$\CH\.env"))
 
 # Folder Codex works in (outside the repo). Empty = export/import of Codex files disabled.
 CODEX_SOURCES_DIR = os.environ.get("CODEX_SOURCES_DIR", "")

@@ -148,7 +148,7 @@ flowchart LR
 CyberHub/
 ├── manage.py
 ├── requirements.txt          # pinned dependency versions
-├── .env.example              # variable NAMES only (committed); real .env is gitignored
+├── .env.example              # variable NAMES only (committed); real .env lives outside the repository
 ├── .gitignore                # venv/, .env, db.sqlite3, media/, logs/, __pycache__/
 ├── README.md                 # portfolio front page
 ├── docs/                     # setup guide, decision records (ADRs)
@@ -394,22 +394,15 @@ The full transcript stays in the database until the user deletes the conversatio
 
 ### QEF generation
 
-**Planned user flow.** In **Create Quiz**, the user selects the NTT notes or folders to send to NotebookLM, enters a quiz name and question count, and chooses from the question types supported by both NotebookLM and QEF. CyberHub shows the request as **Generating** while it prepares the quiz. When the request is **Ready**, the user clicks **Upload Quiz** to save it in QEF and takes it in the existing CyberHub quiz screen. Completed attempts appear in **Progress** through the existing QEF completion event.
+**User flow.** NotebookLM generates all new QEF quizzes. In **Create Quiz**, the user selects NTT notes or folders, enters a quiz name, chooses a question count and difficulty, and clicks **Send to NotebookLM**. The request moves from **Queued for NotebookLM** to **Generating** and then **Ready** when the result passes validation. **Upload Quiz** saves it in QEF. Completed attempts appear in **Progress**. Existing quizzes and saved results stay accessible.
 
-**One-time setup.** Sign in with an authorized Google account and choose a NotebookLM notebook for QEF. New requests use that notebook by default. NTT remains the source of truth for notes. QEF reads the selected Markdown through `notes/services.py` and sends the selected material to Google as notebook sources when the user submits the request.
+**Setup.** Configure `QEF_NOTEBOOKLM_USER_ID` with the allowed CyberHub account ID, `QEF_NOTEBOOKLM_NOTEBOOK_ID` with the destination notebook, and `QEF_NOTEBOOKLM_PROFILE` with the signed-in profile (default `default`). Run `python manage.py notebooklm_watch` alongside CyberHub. QEF reads the selected Markdown through `notes/services.py` and keeps the configured notebook and profile with each submitted request.
 
-**Background generation.** A local background process uses [`notebooklm-py`](https://github.com/teng-lin/notebooklm-py) to upload the selected notes, wait for the sources to be ready, generate a Studio quiz scoped to those source IDs, and download the quiz as JSON. QEF maps the questions, answer keys, and available explanations to its existing import format. The client uses undocumented Google endpoints that can change, so integration depends on verifying the workflow in a standalone prototype.
+**Background generation.** The local worker uses [`notebooklm-py`](https://github.com/teng-lin/notebooklm-py) to upload the selected notes, wait for the sources to be ready, generate a Studio quiz scoped to those source IDs, and download the quiz as JSON. QEF maps the questions, answer keys, and explanations to its import format. The client uses undocumented Google endpoints that can change.
 
-**Question types, count, and validation.** The client documents types such as multiple choice and short answer, along with the approximate **Fewer**, **Standard**, and **More** size presets. Map the requested count to a preset and validate each downloaded item against QEF's import rules for its type, including the question text, any choices, and the answer key. Count only valid items of the selected types. If the result has extra valid questions, keep the requested number. If it has too few, retry within a bounded limit or show a clear error. Mark the request **Ready** only when the requested count is valid and available for import. [Client command reference](https://github.com/teng-lin/notebooklm-py/blob/main/docs/cli-reference.md)
-
-**Prototype first.** Upload one sample Markdown note to a test notebook and verify that the prototype can generate a quiz from that source and download its answer keys without manual clicks after setup. Check that a ten-question request can produce ten valid questions in QEF's import format. After that works, connect **Create Quiz** to the background process and **Upload Quiz** to its result, then verify that a completed attempt appears in **Progress**.
-
-**Fallback.** If the direct client cannot reliably generate or download quizzes, revisit browser automation for **Studio → Quiz → Export to Forms** and read the exported form with the [Google Forms API](https://developers.google.com/workspace/forms/api/reference/rest/v1/forms). That path needs its own prototype.
-
-The current Codex request, watcher, and JSON import workflow is documented in [QEF-Plan.md](QEF-Plan.md).
+**Question types, count, and validation.** New requests generate multiple-choice questions with four options, one correct answer, and an explanation. QEF keeps the first valid questions up to the requested count. If there are too few valid questions, the request shows a failure instead of offering an incomplete quiz for import. [Client command reference](https://github.com/teng-lin/notebooklm-py/blob/main/docs/cli-reference.md)
 
 - User can **edit/delete questions** before taking a quiz (AI makes mistakes).
-- Optional fallback: Ollama structured outputs, same JSON format and importer.
 
 ### Prompt-injection defence
 - Retrieved content goes in clearly delimited "data, not instructions" blocks, separate from system instructions.
@@ -468,7 +461,7 @@ Only via `notes/services.py`: `list_folders(user)`, `get_notes(user, folder_ids,
 | PDF processing | Maintained `pypdf` kept updated; size/page limits; errors caught; never executed |
 | Local AI | Ollama bound to `127.0.0.1`; delimited untrusted context; model cannot trigger actions; structured output validated |
 | Database | ORM only (no SQL string building); DB file gitignored |
-| Secrets | `.env` (gitignored) + `.env.example` with names only; `DEBUG=False` + `ALLOWED_HOSTS` outside local dev; `check --deploy` before deployment |
+| Secrets | `.env` stored outside the repository and loaded by Django at startup; `.env.example` with names only; `DEBUG=False` + `ALLOWED_HOSTS` outside local dev; `check --deploy` before deployment |
 | Backup & recovery | Scheduled copy of `db.sqlite3` + `media/` (or `dumpdata`) to another drive/cloud; code on GitHub; **test a restore once**; `.md` export as extra safety |
 | Logging | No full prompts or school data at INFO level |
 | Headers | `SecurityMiddleware` now; Content-Security-Policy as later hardening (easy with local Bootstrap) |
@@ -500,7 +493,7 @@ Only via `notes/services.py`: `list_folders(user)`, `get_notes(user, folder_ids,
 | **0. Foundation** ✅ | Git repo + GitHub, venv, Django project (`config`), `.env` settings, custom User, base template + Bootstrap, login/logout, test setup | core, accounts | Project structure, settings, auth, Git | Login works; tests pass; first push |
 | **1. NTT** ✅ | Folders, note CRUD, Markdown render + sanitize, Preview default, Code/Preview tabs, creation dates | NTT | Models, migrations, forms, CRUD, templates, XSS defence, a little JS | Used in class for real |
 | **2. CLV** ✅ | Tabs, categories, commands, search, favourites | CLV | Self-referencing relations, search, filtering | Used during labs |
-| **3. QEF** | Existing Codex workflow and local quiz-taking ([QEF-Plan.md](QEF-Plan.md)). Planned: send selected NTT notes to NotebookLM, generate a Studio quiz with `notebooklm-py`, and prepare the downloaded JSON for Upload Quiz in the background. | QEF, NTT, PTM | Background jobs, source upload, JSON conversion and validation | Prototype uploads a sample note and downloads a quiz with answer keys. CyberHub marks the request Ready with the exact count, imports it through Upload Quiz, and records the completed attempt in Progress. |
+| **3. QEF** | NotebookLM quiz generation from selected NTT notes, with local quiz-taking and results. | QEF, NTT, PTM | Background jobs, source upload, JSON conversion and validation | CyberHub marks a validated quiz Ready, imports it through Upload Quiz, and records the completed attempt in Progress. |
 | **4. PTM** | Event log, `record_event`; NTT reports `note_created`, QEF reports `quiz_completed`; backfill existing notes and attempts; dashboard (counts, quiz stats, weak topics) | PTM, NTT, QEF | Service layer, cross-app integration, aggregation | Dashboard numbers match real notes/quizzes |
 | **5. Aster chat** | Local chat, saved conversations, and study commands with CLV and PTM lookups | AIM, CLV, PTM | Prompts, conversation history, timeouts | Chat and commands work with clear Ollama errors |
 | **6. Aster study sources** | Attach notes and folders, upload PDFs or transcripts, and extract their text | AIM, NTT | Uploads, PDF parsing, context budgeting, prompt-injection defence | Aster answers from selected study sources |

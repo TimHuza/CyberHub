@@ -15,6 +15,7 @@ urlpatterns = [
     path("<int:pk>/take/", views.quiz_take, name="take"),
     path("<int:pk>/next/", views.quiz_next, name="next"),
     path("<int:pk>/result/", views.quiz_result, name="result"),
+    path("requests/<int:pk>/retry/", views.quiz_request_retry, name="retry"),
     # Delete works on the request (every table row has one) and moves it, with its quiz, to the Bin.
     path("requests/<int:pk>/delete/", views.quiz_request_delete, name="delete"),
     path("progress/", views.quiz_progress, name="progress"),

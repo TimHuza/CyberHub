@@ -26,6 +26,9 @@ App names and interface designs below are proposals until the owner approves the
 | NTT → PTM | Note activity | PTM event recording |
 | PTM → AIM | Progress info | PTM query functions — **only on `/ptm`** |
 
+## Private secrets
+- Never enter, list, search, or probe the private secrets folder named in the root `AGENTS.md`, access its contents, or run commands that access it indirectly (including Django checks or tests that load the real `.env`). Only the owner's explicit permission for that specific action can authorize folder access. Never read `.env` or `.env.*`.
+
 ## Rules
 1. **Talk through services, not models.** Each app exposes a `services.py` with plain functions (e.g. `notes.services.get_notes(folder_id=None, note_ids=None)`). Other apps call these; they never import another app's models to query or write.
 2. **Single owner, no copies.** Consumers reference data by ID or read it at use time; they don't duplicate note contents or statistics into their own tables. (Storing a snapshot is acceptable only where history must be preserved, e.g. quiz questions as generated.)

@@ -68,9 +68,9 @@ class CreateQuizFormTests(TestCase):
 
     def make_form(self, **changes):
         """A valid submission, with any field replaced by the test's changes."""
-        data = {"name": "OSINT basics", "folder_ids": [str(self.folder.id)], "note_ids": [], "number_of_questions": "10", "difficulty": "medium", "allow_multiple_choice": "on"}
+        data = {"name": "OSINT basics", "folder_ids": [str(self.folder.id)], "note_ids": [], "number_of_questions": "10", "difficulty": "medium", "generator": "notebooklm"}
         data.update(changes)
-        # A browser sends nothing at all for an unticked checkbox, so drop fields set to None.
+        # Drop fields set to None to simulate a missing input.
         data = {key: value for key, value in data.items() if value is not None}
         return CreateQuizForm(data, user=self.user)
 
@@ -79,8 +79,7 @@ class CreateQuizFormTests(TestCase):
         self.assertTrue(form.is_valid(), form.errors)
         self.assertEqual(form.cleaned_data["folder_ids"], [self.folder.id])
         self.assertEqual(form.cleaned_data["note_ids"], [self.note.id])
-        self.assertTrue(form.cleaned_data["allow_multiple_choice"])
-        self.assertFalse(form.cleaned_data["allow_multiple_select"])
+        self.assertNotIn("generator", form.cleaned_data)
 
     def test_other_users_folder_is_rejected(self):
         form = self.make_form(folder_ids=[str(self.other_folder.id)])
@@ -97,17 +96,15 @@ class CreateQuizFormTests(TestCase):
         self.assertFalse(form.is_valid())
         self.assertIn("Choose at least one folder or note.", form.non_field_errors())
 
-    def test_no_question_type_is_rejected(self):
-        form = self.make_form(allow_multiple_choice=None)
+    def test_missing_notebooklm_action_is_rejected(self):
+        form = self.make_form(generator=None)
         self.assertFalse(form.is_valid())
-        self.assertIn("Choose at least one question type.", form.non_field_errors())
+        self.assertIn("generator", form.errors)
 
-    def test_each_new_type_can_be_selected_by_itself(self):
-        for field in ("allow_multiple_select", "allow_fill_in_the_blank", "allow_short_answer"):
-            with self.subTest(field=field):
-                form = self.make_form(allow_multiple_choice=None, **{field: "on"})
-                self.assertTrue(form.is_valid(), form.errors)
-                self.assertTrue(form.cleaned_data[field])
+    def test_retired_generator_is_rejected(self):
+        form = self.make_form(generator="codex")
+        self.assertFalse(form.is_valid())
+        self.assertIn("generator", form.errors)
 
     def test_question_count_choices(self):
         for count, expected in [("7", False), ("8", True), ("9", False), ("10", True), ("15", True), ("16", False)]:

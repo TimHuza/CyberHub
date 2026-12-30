@@ -12,7 +12,7 @@ from django.urls import reverse
 # Test setup only: app code reads notes through notes.services, never these models.
 from notes.models import Folder, Note
 from quizzes.models import Choice, Question, Quiz, QuizRequest
-from quizzes.services import QuizRequestError
+from quizzes.services import QuizRequestError, quiz_file_path, request_manifest_path
 from quizzes.tests.test_quiz_import import mc_question, quiz_data, tf_question
 
 User = get_user_model()
@@ -38,7 +38,7 @@ class QuizViewTests(TestCase):
         self.client.force_login(self.user)
 
     def valid_data(self):
-        return {"name": "OSINT basics", "folder_ids": [str(self.folder.id)], "number_of_questions": "10", "difficulty": "hard", "allow_multiple_choice": "on"}
+        return {"name": "OSINT basics", "folder_ids": [str(self.folder.id)], "number_of_questions": "10", "difficulty": "hard", "generator": "notebooklm"}
 
     # --- Access rules ---
 
@@ -64,10 +64,9 @@ class QuizViewTests(TestCase):
         self.assertContains(response, 'name="note_ids" value="%d"' % self.note.id)
         self.assertContains(response, '<option value="10" selected>Standard (Default)</option>', html=True)
         self.assertContains(response, '<option value="medium" selected>Medium (Default)</option>', html=True)
-        self.assertContains(response, '<input class="btn-check" type="checkbox" name="allow_multiple_select" id="id_allow_multiple_select" checked>', html=True)
-        self.assertContains(response, "Fill in the Blank")
-        self.assertContains(response, "Short Answer")
-        self.assertNotContains(response, 'name="allow_true_false"')
+        self.assertContains(response, "Not queued")
+        self.assertNotContains(response, "Prepare for Codex")
+        self.assertNotContains(response, 'name="allow_multiple_select"')
         self.assertFalse(response.context["open_create_modal"])
 
     def test_notes_tree_puts_subfolders_under_their_parent(self):
@@ -83,25 +82,35 @@ class QuizViewTests(TestCase):
         create.return_value = QuizRequest(name="OSINT basics")
         response = self.client.post(CREATE_URL, self.valid_data(), follow=True)
         self.assertRedirects(response, LIST_URL)
-        self.assertContains(response, "was created")
-        create.assert_called_once_with(self.user, name="OSINT basics", folder_ids=[self.folder.id], note_ids=[], number_of_questions=10, difficulty="hard", allow_multiple_choice=True, allow_multiple_select=False, allow_fill_in_the_blank=False, allow_short_answer=False, allow_materials=False, send_to_notebooklm=False)
+        self.assertContains(response, "was queued for NotebookLM")
+        create.assert_called_once_with(self.user, name="OSINT basics", folder_ids=[self.folder.id], note_ids=[], number_of_questions=10, difficulty="hard")
 
     @override_settings(QEF_NOTEBOOKLM_NOTEBOOK_ID="", QEF_NOTEBOOKLM_PROFILE="default")
     def test_notebooklm_requires_a_configured_notebook(self):
         with self.settings(QEF_NOTEBOOKLM_USER_ID=str(self.user.pk)):
-            response = self.client.post(CREATE_URL, {**self.valid_data(), "send_to_notebooklm": "on"})
+            response = self.client.post(CREATE_URL, {**self.valid_data(), "generator": "notebooklm"})
 
         self.assertContains(response, "NotebookLM needs a configured notebook ID and signed-in profile.")
         self.assertFalse(QuizRequest.objects.filter(name="OSINT basics").exists())
 
-    @override_settings(QEF_NOTEBOOKLM_NOTEBOOK_ID="notebook-id", QEF_NOTEBOOKLM_PROFILE="study")
-    def test_notebooklm_rejects_unsupported_question_types(self):
-        data = {**self.valid_data(), "send_to_notebooklm": "on", "allow_multiple_select": "on"}
+    @mock.patch("quizzes.views.create_quiz_request")
+    def test_create_requires_the_notebooklm_action(self, create):
+        data = self.valid_data()
+        data.pop("generator")
         with self.settings(QEF_NOTEBOOKLM_USER_ID=str(self.user.pk)):
             response = self.client.post(CREATE_URL, data)
 
-        self.assertContains(response, "For NotebookLM, choose Multiple Choice as the only question type.")
-        self.assertFalse(QuizRequest.objects.filter(name="OSINT basics").exists())
+        self.assertContains(response, "Choose Send to NotebookLM to create the quiz.")
+        self.assertTrue(response.context["open_create_modal"])
+        create.assert_not_called()
+
+    @mock.patch("quizzes.views.create_quiz_request")
+    def test_stale_codex_form_is_rejected(self, create):
+        with self.settings(QEF_NOTEBOOKLM_USER_ID=str(self.user.pk)):
+            response = self.client.post(CREATE_URL, {**self.valid_data(), "generator": "codex"})
+
+        self.assertContains(response, "Use Send to NotebookLM to create a new quiz.")
+        create.assert_not_called()
 
     @override_settings(QEF_NOTEBOOKLM_NOTEBOOK_ID="notebook-id", QEF_NOTEBOOKLM_PROFILE="study")
     def test_notebooklm_is_hidden_and_rejects_requests_from_other_accounts(self):
@@ -112,8 +121,8 @@ class QuizViewTests(TestCase):
         self.user.save(update_fields=["username"])
 
         with self.settings(QEF_NOTEBOOKLM_USER_ID=str(self.other_user.pk)):
-            self.assertNotContains(self.client.get(LIST_URL), 'name="send_to_notebooklm"')
-            response = self.client.post(CREATE_URL, {**self.valid_data(), "send_to_notebooklm": "on"})
+            self.assertNotContains(self.client.get(LIST_URL), 'name="generator" value="notebooklm"')
+            response = self.client.post(CREATE_URL, {**self.valid_data(), "generator": "notebooklm"})
         self.assertContains(response, "NotebookLM generation is not available for this CyberHub account.")
         self.assertFalse(QuizRequest.objects.filter(name="OSINT basics").exists())
 
@@ -123,7 +132,7 @@ class QuizViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.context["open_create_modal"])
         # Both form-level problems are shown together.
-        self.assertContains(response, "Choose at least one question type.")
+        self.assertContains(response, "Choose Send to NotebookLM to create the quiz.")
         self.assertContains(response, "Choose at least one folder or note.")
         create.assert_not_called()
 
@@ -141,6 +150,62 @@ class QuizViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.context["open_create_modal"])
         self.assertContains(response, "CODEX_SOURCES_DIR is empty")
+
+
+class NotebookLMRetryViewTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="owner")
+        self.other_user = User.objects.create_user(username="other")
+        workspace = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(override_settings(CODEX_SOURCES_DIR=str(workspace), QEF_NOTEBOOKLM_USER_ID=str(self.user.pk)))
+        self.quiz_request = QuizRequest.objects.create(
+            user=self.user, name="Retry quiz", stamp="2026-12-30-1000", number_of_questions=10,
+            notebooklm_notebook_id="notebook-id", notebooklm_profile="study",
+            status=QuizRequest.Status.FAILED, error_message="Sign in again.",
+        )
+        self.retry_url = reverse("quizzes:retry", args=[self.quiz_request.pk])
+        self.client.force_login(self.user)
+
+    def test_retry_is_post_only(self):
+        self.assertEqual(self.client.get(self.retry_url).status_code, 405)
+        self.quiz_request.refresh_from_db()
+        self.assertEqual(self.quiz_request.status, QuizRequest.Status.FAILED)
+
+    def test_retry_is_available_only_without_an_importable_file(self):
+        self.assertContains(self.client.get(LIST_URL), "Retry NotebookLM")
+        path = quiz_file_path(self.quiz_request)
+        path.parent.mkdir()
+        path.write_text("existing result", encoding="utf-8")
+
+        response = self.client.post(self.retry_url, follow=True)
+
+        self.assertContains(response, "A quiz file already exists for this request. Use Upload Quiz.")
+        self.assertNotContains(response, "Retry NotebookLM")
+        self.assertEqual(path.read_text(encoding="utf-8"), "existing result")
+        self.quiz_request.refresh_from_db()
+        self.assertEqual(self.quiz_request.status, QuizRequest.Status.FAILED)
+
+    def test_retry_rejects_a_request_owned_by_someone_else(self):
+        # Grant the signed-in account NotebookLM access, but keep the request owned by the other account.
+        self.client.force_login(self.other_user)
+        with override_settings(QEF_NOTEBOOKLM_USER_ID=str(self.other_user.pk)):
+            response = self.client.post(self.retry_url, follow=True)
+
+        self.assertContains(response, "This request is not available to retry.")
+        self.quiz_request.refresh_from_db()
+        self.assertEqual(self.quiz_request.status, QuizRequest.Status.FAILED)
+
+    def test_retry_refuses_missing_export_and_duplicate_queueing(self):
+        response = self.client.post(self.retry_url, follow=True)
+        self.assertContains(response, "The original note export is missing.")
+        manifest = request_manifest_path(self.quiz_request)
+        manifest.parent.mkdir()
+        manifest.write_text("{}", encoding="utf-8")
+
+        self.assertContains(self.client.post(self.retry_url, follow=True), "was queued again for NotebookLM")
+        self.assertContains(self.client.post(self.retry_url, follow=True), "This request is not available to retry.")
+        self.quiz_request.refresh_from_db()
+        self.assertEqual(self.quiz_request.status, QuizRequest.Status.WAITING)
 
 
 class QuizUploadAndDetailViewTests(TestCase):

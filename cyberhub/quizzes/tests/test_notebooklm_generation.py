@@ -10,7 +10,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
-from notebooklm import NotebookLMError
+from notebooklm import AuthError, NotebookLMError
 from notebooklm.types import QuizDifficulty, QuizQuantity, QuizQuestionType
 
 from notes.models import Folder, Note
@@ -128,6 +128,46 @@ class NotebookLMGenerationCommandTests(TestCase):
         context.__aenter__.side_effect = None
         self.assertIn("ready", self._run_command())
 
+    def test_expired_sign_in_can_retry_the_same_request_through_qef(self):
+        self.enterContext(override_settings(QEF_NOTEBOOKLM_USER_ID=str(self.user.pk)))
+        self.request.notebooklm_notebook_id = "notebook-id"
+        self.request.notebooklm_profile = "study"
+        self.request.save(update_fields=["notebooklm_notebook_id", "notebooklm_profile"])
+        self.manifest = request_manifest_path(self.request)
+        self.manifest.parent.mkdir()
+        self._write_manifest(self.notes)
+
+        context = self.from_storage.return_value
+        browser = Client()
+        browser.force_login(self.user)
+        retry_url = reverse("quizzes:retry", args=[self.request.pk])
+        for error, guidance in (
+            (AuthError("private remote response"), "Sign in to that profile again"),
+            (ValueError("Authentication expired or invalid"), "Check its name and sign in again"),
+        ):
+            with self.subTest(error=type(error).__name__):
+                context.__aenter__.side_effect = error
+                call_command("notebooklm_watch", once=True, stdout=StringIO(), stderr=StringIO())
+                self.request.refresh_from_db()
+                self.assertEqual(self.request.status, QuizRequest.Status.FAILED)
+                self.assertIn(guidance, self.request.error_message)
+                self.assertNotIn(str(error), self.request.error_message)
+                self.client.sources.add_text.assert_not_awaited()
+
+                response = browser.post(retry_url, follow=True)
+                self.assertContains(response, "was queued again for NotebookLM")
+                self.request.refresh_from_db()
+                self.assertEqual(self.request.status, QuizRequest.Status.WAITING)
+                self.assertEqual(self.request.error_message, "")
+                self.assertEqual(QuizRequest.objects.count(), 1)
+
+        context.__aenter__.side_effect = None
+        call_command("notebooklm_watch", once=True, stdout=StringIO())
+        self.request.refresh_from_db()
+        self.assertEqual(self.request.status, QuizRequest.Status.READY)
+        self.assertEqual(self.client.sources.add_text.await_count, 2)
+        self.assertEqual(self.client.artifacts.generate_quiz.await_args.kwargs["source_ids"], ["source-a", "source-b"])
+
     def test_rejects_note_path_outside_request_before_contacting_notebooklm(self):
         self._write_manifest([self.notes[0], "notes/another-request/2-private.md"])
         with self.assertRaisesMessage(CommandError, "note path outside its Markdown exports"):
@@ -163,12 +203,17 @@ class NotebookLMGenerationCommandTests(TestCase):
         Note.objects.create(user=self.user, folder=folder, title="Separate note", content="Do not send this.")
         browser_client = Client()
         browser_client.force_login(self.user)
-        self.assertContains(browser_client.get(reverse("quizzes:list")), 'name="send_to_notebooklm"')
+        form_response = browser_client.get(reverse("quizzes:list"))
+        # qef.js disables the submit button before the browser gathers the form values.
+        self.assertContains(form_response, '<input type="hidden" name="generator" value="notebooklm">', html=True)
+        self.assertNotContains(form_response, '<button type="submit" name="generator"')
+        self.assertNotContains(form_response, "Prepare for Codex")
         response = browser_client.post(reverse("quizzes:create"), {
             "name": "Queued quiz", "note_ids": [selected.pk], "number_of_questions": 10,
-            "difficulty": "hard", "allow_multiple_choice": "on", "send_to_notebooklm": "on",
+            "difficulty": "hard", "generator": "notebooklm",
         }, follow=True)
         self.assertContains(response, "was queued for NotebookLM")
+        self.assertContains(response, "Generating...")
         queued = QuizRequest.objects.get(name="Queued quiz", user=self.user)
         self.assertEqual(queued.status, QuizRequest.Status.WAITING)
         manifest = request_manifest_path(queued)

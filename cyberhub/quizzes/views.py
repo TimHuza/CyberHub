@@ -1,4 +1,6 @@
 from collections import defaultdict
+from random import Random
+from secrets import token_hex
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -11,7 +13,7 @@ from progress import services as progress_services
 
 from .forms import CreateQuizForm, UploadQuizForm
 from .models import Question
-from .services import ANSWER_MAX_LENGTH, QuizImportError, QuizRequestError, active_quizzes, active_requests, binned_requests, count_correct, create_quiz_request, delete_quiz_request, grade_answer, import_quiz, importable_requests, mark_ready_requests, move_to_bin, record_attempt, restore_from_bin, search_quizzes, toggle_pin
+from .services import ANSWER_MAX_LENGTH, QuizImportError, QuizRequestError, active_quizzes, active_requests, binned_requests, count_correct, create_quiz_request, delete_quiz_request, grade_answer, import_quiz, importable_requests, mark_ready_requests, move_to_bin, record_attempt, restore_from_bin, retry_notebooklm_request, search_quizzes, toggle_pin
 
 
 def _notes_tree(form):
@@ -41,7 +43,7 @@ def _notes_tree(form):
 
 def _render_quiz_list(request, form, open_create_modal=False):
     """The Quiz page. open_create_modal re-opens the pop-up so the user sees their errors."""
-    # First, so the table and the Upload pop-up already see quizzes Codex finished since the last visit.
+    # Recognize completed files from older requests before building the table and upload form.
     mark_ready_requests(request.user)
     # select_related("quiz"): one query for the table, instead of one more per row for the Enter link.
     # Pinned quizzes first; rows without a quiz yet (NULL) count as not pinned.
@@ -80,10 +82,7 @@ def quiz_create(request):
             # The service's messages are written to be safe to show (see QuizRequestError).
             form.add_error(None, str(error))
         else:
-            if quiz_request.notebooklm_notebook_id:
-                messages.success(request, f"Quiz “{quiz_request.name}” was queued for NotebookLM.")
-            else:
-                messages.success(request, f"Quiz “{quiz_request.name}” was created.")
+            messages.success(request, f"Quiz “{quiz_request.name}” was queued for NotebookLM.")
             return redirect("quizzes:list")
     # Not redirecting here on purpose: re-rendering keeps what the user typed and shows the errors.
     return _render_quiz_list(request, form, open_create_modal=True)
@@ -127,7 +126,7 @@ def quiz_detail(request, pk):
 
 # ---------- Taking a quiz ----------
 # Progress lives in the session (stored in the database; the browser only holds the session ID, so it
-# can't be edited by the user): {"position": index of the current question, "answers": {question id: choice id}}.
+# can't be edited by the user). The seed keeps the choice order stable for each question in an attempt.
 # Session data is JSON, so the question IDs used as keys are strings there.
 
 def _progress_key(quiz_id: int) -> str:
@@ -139,7 +138,7 @@ def _progress_key(quiz_id: int) -> str:
 def quiz_start(request, pk):
     """Start (or restart) a quiz from the first question."""
     quiz = get_object_or_404(active_quizzes(request.user), pk=pk)
-    request.session[_progress_key(quiz.id)] = {"position": 0, "answers": {}}
+    request.session[_progress_key(quiz.id)] = {"position": 0, "answers": {}, "choice_seed": token_hex(16)}
     return redirect("quizzes:take", pk=quiz.id)
 
 
@@ -188,10 +187,15 @@ def quiz_take(request, pk):
         # Redirect so refreshing the page shows the feedback again instead of re-sending the answer.
         return redirect("quizzes:take", pk=quiz.id)
 
+    choices = list(question.choices.all())
+    choice_seed = progress.get("choice_seed")
+    if choice_seed and question.question_type in (Question.QuestionType.MULTIPLE_CHOICE, Question.QuestionType.MULTIPLE_SELECT):
+        Random(f"{choice_seed}:{question.id}").shuffle(choices)
+
     context = {
         "quiz": quiz,
         "question": question,
-        "choices": question.choices.all(),
+        "choices": choices,
         "multiple_select": multiple_select,
         "answer_max_length": ANSWER_MAX_LENGTH,
         "number": position + 1,
@@ -248,6 +252,18 @@ def quiz_pin(request, pk):
     """Pin or unpin a quiz (the 📌 button), then go back to the list."""
     if toggle_pin(request.user, pk) is None:
         raise Http404("Quiz not found.")
+    return redirect("quizzes:list")
+
+
+@login_required
+@require_POST
+def quiz_request_retry(request, pk):
+    try:
+        name = retry_notebooklm_request(request.user, pk)
+    except QuizRequestError as error:
+        messages.error(request, str(error))
+    else:
+        messages.success(request, f"Quiz “{name}” was queued again for NotebookLM.")
     return redirect("quizzes:list")
 
 

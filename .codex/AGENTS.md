@@ -3,6 +3,7 @@
 The owner also works on CyberHub with Claude Code. Its memory and past session transcripts are stored outside this repo. Use them to learn what was already discussed and decided.
 
 ## Rules
+- Never enter, list, search, or probe the private secrets folder named in the root `AGENTS.md`, access its contents, or run commands that access it indirectly (including Django checks or tests that load the real `.env`). Only the owner's explicit permission for that specific action can authorize folder access. Never read `.env` or `.env.*`.
 - **Read-only.** Never create, edit, move or delete anything under `C:\Users\tim_c\.claude\`.
 - Read `MEMORY.md` first. It is small, and each line links to one memory file.
 - Do not read session files whole. They are large (up to ~3 MB). Search them by keyword, or pick one from the table below.

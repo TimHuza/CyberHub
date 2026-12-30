@@ -1,9 +1,12 @@
 venv/
 __pycache__/
 media/
+schema/
 
 *.pyc
 *.py[cod]
 
 .env
+architecutre-diagram.png
+tabs-style-temp.md
 db.sqlite3

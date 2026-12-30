@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.shortcuts import resolve_url
@@ -107,7 +109,9 @@ class TakeQuizViewTests(TestCase):
 
     def test_start_shows_first_question_without_spoilers(self):
         self.assertRedirects(self.client.post(self.url("start")), self.url("take"))
-        self.assertEqual(self.progress(), {"position": 0, "answers": {}})
+        self.assertEqual(self.progress()["position"], 0)
+        self.assertEqual(self.progress()["answers"], {})
+        self.assertTrue(self.progress()["choice_seed"])
         response = self.client.get(self.url("take"))
         self.assertContains(response, "Which tool collects subdomains?")
         self.assertContains(response, "1 / 2")
@@ -124,6 +128,34 @@ class TakeQuizViewTests(TestCase):
         self.assertContains(response, "qef-choice-correct", count=1)
         self.assertNotContains(response, "qef-choice-wrong")
         self.assertNotContains(response, 'name="choice"')
+
+    def test_choices_keep_attempt_order_on_refresh_and_feedback(self):
+        question = self.quiz.questions.get(order=1)
+        saved_ids = list(question.choices.values_list("id", flat=True))
+        self.client.post(self.url("start"))
+        seed = self.progress()["choice_seed"]
+
+        with patch("quizzes.views.Random") as random:
+            random.return_value.shuffle.side_effect = list.reverse
+            before_answer = self.client.get(self.url("take"))
+            refreshed = self.client.get(self.url("take"))
+            self.answer(1, "theHarvester")
+            feedback = self.client.get(self.url("take"))
+
+        random.assert_called_with(f"{seed}:{question.id}")
+        self.assertEqual(random.call_count, 3)
+        for response in (before_answer, refreshed, feedback):
+            self.assertEqual([item.pk for item in response.context["choices"]], saved_ids[::-1])
+        self.assertContains(feedback, "That's right!")
+        self.assertEqual(list(question.choices.values_list("id", flat=True)), saved_ids)
+
+    def test_attempt_started_before_choice_shuffle_keeps_its_existing_order(self):
+        session = self.client.session
+        session[f"qef_take_{self.quiz.id}"] = {"position": 0, "answers": {}}
+        session.save()
+        response = self.client.get(self.url("take"))
+
+        self.assertEqual([item.text for item in response.context["choices"]], ["Nmap", "theHarvester", "Hydra", "John"])
 
     def test_wrong_answer_shows_right_one_and_explanation(self):
         self.client.post(self.url("start"))
@@ -210,4 +242,5 @@ class TakeQuizViewTests(TestCase):
         self.answer(1, "theHarvester")
         self.client.post(self.url("next"))
         self.client.post(self.url("start"))
-        self.assertEqual(self.progress(), {"position": 0, "answers": {}})
+        self.assertEqual(self.progress()["position"], 0)
+        self.assertEqual(self.progress()["answers"], {})

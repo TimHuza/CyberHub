@@ -1,11 +1,10 @@
-"""Export Create Quiz requests for their generator and import finished quizzes.
+"""Queue NotebookLM quiz requests and import finished quizzes.
 
 Writes into CODEX_SOURCES_DIR:
   notes/<stamp>/<id>-<title>.md   the chosen NTT notes
-  requests/<stamp>-quiz.json      the request that codex_watch picks up
   notebooklm_requests/<stamp>-quiz.json    the request that notebooklm_watch uses
 Reads from CODEX_SOURCES_DIR:
-  quizzes/<stamp>-quiz.json       the quiz Codex wrote (format: docs/codex/QUIZ_FORMAT.md)
+  quizzes/<stamp>-quiz.json       validated quiz data
 """
 import json
 import os
@@ -71,8 +70,7 @@ def sources_dir() -> Path:
     if not settings.CODEX_SOURCES_DIR:
         raise QuizRequestError("Quiz generation is not set up: CODEX_SOURCES_DIR is empty.")
     path = Path(settings.CODEX_SOURCES_DIR)
-    # A relative path would depend on where the server was started (maybe inside the repo,
-    # where Codex could see the code), and a typo would silently create a new folder tree.
+    # Relative paths depend on the working directory, and typos must not create new folder trees.
     if not path.is_absolute() or not path.is_dir():
         raise QuizRequestError("Quiz generation is not set up: CODEX_SOURCES_DIR must be the full path of an existing folder.")
     return path.resolve()
@@ -137,6 +135,7 @@ def build_request_data(quiz_request: QuizRequest, note_paths: list[str]) -> dict
 
 
 def request_manifest_path(quiz_request: QuizRequest) -> Path:
+    """Find a stored manifest, including older requests that can be run manually."""
     folder = "notebooklm_requests" if quiz_request.notebooklm_notebook_id else "requests"
     return safe_path(folder, f"{quiz_request.stamp}-quiz.json")
 
@@ -148,22 +147,15 @@ def can_send_to_notebooklm(user) -> bool:
 
 def create_quiz_request(
     user, *, name: str, folder_ids, note_ids, number_of_questions: int,
-    allow_multiple_choice: bool, allow_materials: bool, difficulty: str = QuizRequest.Difficulty.MEDIUM,
-    allow_multiple_select: bool = False, allow_fill_in_the_blank: bool = False,
-    allow_short_answer: bool = False, allow_true_false: bool = False, send_to_notebooklm: bool = False,
+    difficulty: str = QuizRequest.Difficulty.MEDIUM,
 ) -> QuizRequest:
-    """Save a QuizRequest and write its exports. Raises QuizRequestError on user-fixable problems."""
-    notebook_id = ""
-    profile = ""
-    if send_to_notebooklm:
-        if not can_send_to_notebooklm(user):
-            raise QuizRequestError("NotebookLM generation is not available for this CyberHub account.")
-        notebook_id = settings.QEF_NOTEBOOKLM_NOTEBOOK_ID
-        profile = settings.QEF_NOTEBOOKLM_PROFILE
-        if not notebook_id or not profile or len(notebook_id) > 128 or len(profile) > 128:
-            raise QuizRequestError("NotebookLM needs a configured notebook ID and signed-in profile.")
-        if not allow_multiple_choice or any((allow_multiple_select, allow_fill_in_the_blank, allow_short_answer, allow_true_false)):
-            raise QuizRequestError("For NotebookLM, choose Multiple Choice as the only question type.")
+    """Save a multiple-choice request for the NotebookLM worker and export its notes."""
+    if not can_send_to_notebooklm(user):
+        raise QuizRequestError("NotebookLM generation is not available for this CyberHub account.")
+    notebook_id = settings.QEF_NOTEBOOKLM_NOTEBOOK_ID
+    profile = settings.QEF_NOTEBOOKLM_PROFILE
+    if not notebook_id or not profile or len(notebook_id) > 128 or len(profile) > 128:
+        raise QuizRequestError("NotebookLM needs a configured notebook ID and signed-in profile.")
 
     notes = list(notes_services.get_notes(user, folder_ids=folder_ids, note_ids=note_ids))
     if not notes:
@@ -179,9 +171,6 @@ def create_quiz_request(
         with transaction.atomic():
             quiz_request = QuizRequest.objects.create(
                 user=user, name=name, stamp=stamp, number_of_questions=number_of_questions, difficulty=difficulty,
-                allow_multiple_choice=allow_multiple_choice, allow_multiple_select=allow_multiple_select,
-                allow_fill_in_the_blank=allow_fill_in_the_blank, allow_short_answer=allow_short_answer,
-                allow_true_false=allow_true_false, allow_materials=allow_materials,
                 notebooklm_notebook_id=notebook_id, notebooklm_profile=profile,
             )
             note_paths = export_notes(notes, stamp)
@@ -200,7 +189,7 @@ def create_quiz_request(
     return quiz_request
 
 
-# ---------- Importing a quiz Codex wrote (quiz JSON is untrusted input) ----------
+# ---------- Importing a finished quiz (quiz JSON is untrusted input) ----------
 
 def quiz_file_path(quiz_request: QuizRequest) -> Path:
     return safe_path("quizzes", f"{quiz_request.stamp}-quiz.json")
@@ -219,6 +208,27 @@ def active_requests(user):
     return QuizRequest.objects.filter(user=user, deleted_at__isnull=True)
 
 
+def retry_notebooklm_request(user, request_id: int) -> str:
+    """Requeue a failed request using its original note exports and destination."""
+    if not can_send_to_notebooklm(user):
+        raise QuizRequestError("NotebookLM generation is not available for this CyberHub account.")
+
+    failed = active_requests(user).filter(pk=request_id, status=QuizRequest.Status.FAILED).exclude(notebooklm_notebook_id="")
+    quiz_request = failed.first()
+    if quiz_request is None:
+        raise QuizRequestError("This request is not available to retry.")
+    if quiz_file_path(quiz_request).exists():
+        raise QuizRequestError("A quiz file already exists for this request. Use Upload Quiz.")
+    if not request_manifest_path(quiz_request).is_file():
+        raise QuizRequestError("The original note export is missing. Create a new quiz request.")
+
+    if not failed.filter(updated_at=quiz_request.updated_at).update(
+        status=QuizRequest.Status.WAITING, error_message="", updated_at=timezone.now(),
+    ):
+        raise QuizRequestError("This request changed before it could be queued. Refresh the quiz list.")
+    return quiz_request.name
+
+
 def active_quizzes(user):
     """The user's quizzes whose request isn't in the Bin. A quiz without a request counts as active
     (Django uses a LEFT JOIN here, so a missing request also gives a NULL deleted_at)."""
@@ -226,11 +236,7 @@ def active_quizzes(user):
 
 
 def mark_ready_requests(user) -> None:
-    """Mark the user's waiting/generating requests as ready once Codex has written their quiz file.
-
-    Called on every Quiz page load, so it works without the codex_watch watcher (e.g. quizzes made
-    in a Codex chat). Running it twice changes nothing more: it only moves a status forward.
-    """
+    """Recognize completed files from old requests so they can still be imported."""
     pending_statuses = [QuizRequest.Status.WAITING, QuizRequest.Status.GENERATING]
     pending = active_requests(user).filter(status__in=pending_statuses, notebooklm_notebook_id="")
     ready_ids = [quiz_request.id for quiz_request in pending if _has_quiz_file(quiz_request)]
@@ -486,7 +492,7 @@ def import_quiz(user, request_id: int) -> Quiz:
         raise QuizImportError("Quiz request not found.")
     if quiz_request.status == QuizRequest.Status.IMPORTED:
         raise QuizImportError(ALREADY_IMPORTED_MESSAGE)
-    # The service guards its own rule instead of trusting the form: Codex may still be writing
+    # The service guards its own rule instead of trusting the form: another process may still be writing
     # the file of a waiting/generating request.
     if quiz_request.status not in (QuizRequest.Status.READY, QuizRequest.Status.FAILED):
         raise QuizImportError(NOT_READY_MESSAGE)
@@ -612,7 +618,7 @@ def _delete_request_files(stamp: str) -> None:
         try:
             path.unlink(missing_ok=True)
         except OSError:
-            pass  # e.g. Codex has the file open; a leftover file does no harm.
+            pass  # A file can still be open in another process.
 
 
 def move_to_bin(user, request_id: int) -> str | None:

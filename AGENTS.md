@@ -43,6 +43,7 @@ Before each change: state what will change, which files, and why — then **stop
 - **Deletion** always needs its own separate approval, after explaining what and why.
 - If unsure whether something modifies anything, ask.
 - Never read `.env` or `.env.*`.
+- `E:\Projects\k3Y$\CH` is the private secrets folder. Never enter, list, search, or probe it, access anything inside it, or run commands that do so indirectly, including Django startup and checks that load the real `.env`. Only the owner's explicit permission for the specific action can authorize folder access. The rule against reading `.env` files still applies.
 - Never modify `.claude/` or `CLAUDE.md` — they belong to the Claude Code setup.
 
 ## Skills & agents
