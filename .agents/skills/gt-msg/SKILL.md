@@ -32,4 +32,6 @@ Rejection or no clear "yes" → do nothing and wait.
 7. If a hook, commit or push fails, show the error, explain it, and stop. Don't retry with workarounds.
 
 ## Never
+Never enter, list, search, or probe the private secrets folder named in the root `AGENTS.md`, access its contents, or run commands that access it indirectly (including Django checks or tests that load the real `.env`). Only the owner's explicit permission for that specific action can authorize folder access. Never read `.env` or `.env.*`.
+
 `--amend`, `--force`/`--force-with-lease`, `--no-verify`, `reset`, `rebase`, creating/deleting/moving tags or branches, switching branches, or committing secrets (`.env*`, keys, credentials, `db.sqlite3`). Version tags are only ever *suggested*, as a separate step the owner decides on.

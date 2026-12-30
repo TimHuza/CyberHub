@@ -37,7 +37,10 @@ class CreateQuizRequestTests(TestCase):
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
         self.sources = Path(temp_dir.name).resolve()
-        settings_override = override_settings(CODEX_SOURCES_DIR=str(self.sources))
+        settings_override = override_settings(
+            CODEX_SOURCES_DIR=str(self.sources), QEF_NOTEBOOKLM_USER_ID=str(self.user.pk),
+            QEF_NOTEBOOKLM_NOTEBOOK_ID="notebook-id", QEF_NOTEBOOKLM_PROFILE="study",
+        )
         settings_override.enable()
         self.addCleanup(settings_override.disable)
         clock = mock.patch("quizzes.services.timezone.localtime", return_value=FIXED_TIME)
@@ -45,7 +48,7 @@ class CreateQuizRequestTests(TestCase):
         self.addCleanup(clock.stop)
 
     def create(self, **fields):
-        values = {"name": "OSINT basics", "folder_ids": [], "note_ids": [self.note.id], "number_of_questions": 10, "allow_multiple_choice": True, "allow_true_false": True, "allow_materials": False}
+        values = {"name": "OSINT basics", "folder_ids": [], "note_ids": [self.note.id], "number_of_questions": 10}
         values.update(fields)
         return create_quiz_request(self.user, **values)
 
@@ -58,9 +61,13 @@ class CreateQuizRequestTests(TestCase):
         self.assertEqual(QuizRequest.objects.count(), 1)
         note_path = f"notes/{STAMP}/{self.note.id}-tools.md"
         self.assertEqual((self.sources / note_path).read_text(encoding="utf-8"), "# Tools\n\nShodan searches devices.")
-        data = json.loads((self.sources / "requests" / f"{STAMP}-quiz.json").read_text(encoding="utf-8"))
-        self.assertEqual(data, {"name": "OSINT basics", "notes": [note_path], "allow-materials": False, "number-of-questions": 10, "difficulty": "hard", "question-types": ["multiple-choice", "true-or-false"], "output": f"quizzes/{STAMP}-quiz.json"})
-        self.assertFalse(list((self.sources / "requests").glob("*.tmp")))
+        manifest = self.sources / "notebooklm_requests" / f"{STAMP}-quiz.json"
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        self.assertEqual(data, {"name": "OSINT basics", "notes": [note_path], "allow-materials": False, "number-of-questions": 10, "difficulty": "hard", "question-types": ["multiple-choice"], "output": f"quizzes/{STAMP}-quiz.json"})
+        self.assertEqual(quiz_request.notebooklm_notebook_id, "notebook-id")
+        self.assertEqual(quiz_request.notebooklm_profile, "study")
+        self.assertFalse((self.sources / "requests").exists())
+        self.assertFalse(list(manifest.parent.glob("*.tmp")))
 
     def test_dangerous_note_title_stays_inside_notes_folder(self):
         evil = Note.objects.create(user=self.user, folder=self.folder, title="../../evil", content="x")
@@ -70,10 +77,11 @@ class CreateQuizRequestTests(TestCase):
         self.assertEqual([path.name for path in exported], [f"{evil.id}-evil.md"])
         self.assertFalse((self.sources.parent / "evil.md").exists())
 
-    def test_exports_the_selected_question_types(self):
-        self.create(allow_true_false=False, allow_multiple_select=True, allow_fill_in_the_blank=True, allow_short_answer=True)
-        data = json.loads((self.sources / "requests" / f"{STAMP}-quiz.json").read_text(encoding="utf-8"))
-        self.assertEqual(data["question-types"], ["multiple-choice", "multiple-select", "fill-in-the-blank", "short-answer"])
+    def test_missing_notebook_does_not_create_a_request_or_export_notes(self):
+        with override_settings(QEF_NOTEBOOKLM_NOTEBOOK_ID=""), self.assertRaisesMessage(QuizRequestError, "configured notebook ID"):
+            self.create()
+        self.assertFalse(QuizRequest.objects.exists())
+        self.assertFalse(any(self.sources.iterdir()))
 
     def test_safe_path_refuses_path_outside_sources(self):
         with self.assertRaises(QuizRequestError):
@@ -97,7 +105,7 @@ class CreateQuizRequestTests(TestCase):
 
     def test_second_request_in_same_minute_is_refused(self):
         first = self.create()
-        request_file = self.sources / "requests" / f"{STAMP}-quiz.json"
+        request_file = self.sources / "notebooklm_requests" / f"{STAMP}-quiz.json"
         original = request_file.read_text(encoding="utf-8")
 
         with self.assertRaises(QuizRequestError):

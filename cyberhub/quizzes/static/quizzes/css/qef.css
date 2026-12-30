@@ -78,7 +78,7 @@ a.qef-nav-link:hover { background: var(--ch-surface-2); }
 .qef-folder { font-weight: 600; }
 
 /* Upload Quiz pop-up */
-.qef-upload-row { padding: 0.4rem 0; }
+.qef-upload-row { padding-block: 0.4rem; }
 
 /* Focus pages: the sidebar's logo box (.ch-sidebar-header), drawn at the left end of the top bar
    with the same width, padding and divider line, so the logo sits exactly where it does elsewhere. */

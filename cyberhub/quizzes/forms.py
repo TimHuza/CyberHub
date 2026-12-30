@@ -19,10 +19,7 @@ DIFFICULTY_CHOICES = [
 
 
 class CreateQuizForm(forms.Form):
-    """The Create Quiz pop-up.
-
-    Field names match create_quiz_request()'s arguments, so the view can pass cleaned_data straight in.
-    """
+    """Collect a quiz request and require the explicit NotebookLM submit action."""
 
     name = forms.CharField(max_length=100)
     # Choices are filled in __init__ from the user's own folders and notes.
@@ -30,18 +27,13 @@ class CreateQuizForm(forms.Form):
     note_ids = forms.TypedMultipleChoiceField(label="Notes", coerce=int, required=False, widget=forms.CheckboxSelectMultiple)
     number_of_questions = forms.TypedChoiceField(label="Number of Questions", choices=QUESTION_COUNT_CHOICES, coerce=int, initial=DEFAULT_QUESTIONS, widget=forms.Select(attrs={"class": "form-select"}))
     difficulty = forms.ChoiceField(label="Level of Difficulty", choices=DIFFICULTY_CHOICES, initial=QuizRequest.Difficulty.MEDIUM, widget=forms.Select(attrs={"class": "form-select"}))
-    allow_multiple_choice = forms.BooleanField(label="Multiple Choice", required=False, initial=True)
-    allow_multiple_select = forms.BooleanField(label="Multiple Select", required=False, initial=True)
-    allow_fill_in_the_blank = forms.BooleanField(label="Fill in the Blank", required=False)
-    allow_short_answer = forms.BooleanField(label="Short Answer", required=False)
-    allow_materials = forms.BooleanField(label="Allow course materials", required=False)
-    send_to_notebooklm = forms.BooleanField(label="Send selected notes to NotebookLM", required=False)
-
-    question_type_fields = ("allow_multiple_choice", "allow_multiple_select", "allow_fill_in_the_blank", "allow_short_answer")
-
-    @property
-    def question_type_options(self):
-        return [self[name] for name in self.question_type_fields]
+    generator = forms.ChoiceField(
+        choices=[("notebooklm", "Send to NotebookLM")],
+        error_messages={
+            "required": "Choose Send to NotebookLM to create the quiz.",
+            "invalid_choice": "Use Send to NotebookLM to create a new quiz.",
+        },
+    )
 
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
@@ -58,8 +50,7 @@ class CreateQuizForm(forms.Form):
     def clean(self):
         # add_error (not raise) so every problem is shown at once, not one per submit.
         cleaned_data = super().clean()
-        if not any(cleaned_data.get(name) for name in self.question_type_fields):
-            self.add_error(None, "Choose at least one question type.")
+        cleaned_data.pop("generator", None)
         # Skip this check if a field already failed, so the user only sees the real problem.
         if "folder_ids" in cleaned_data and "note_ids" in cleaned_data and not cleaned_data["folder_ids"] and not cleaned_data["note_ids"]:
             self.add_error(None, "Choose at least one folder or note.")

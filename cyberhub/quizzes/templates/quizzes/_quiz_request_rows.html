@@ -1,0 +1,39 @@
+{% for quiz_request in quiz_requests %}
+  <tr data-name="{{ quiz_request.name|lower }}"{% if quiz_request.status == "generating" or quiz_request.status == "waiting" and quiz_request.notebooklm_notebook_id %} data-qef-pending{% endif %}>
+    <td class="text-break">{{ quiz_request.name }}</td>
+    <td class="text-center">{{ quiz_request.number_of_questions }}</td>
+    <td>
+      <span class="qef-status qef-status-{{ quiz_request.status }}">{% if quiz_request.status == "waiting" %}{% if quiz_request.notebooklm_notebook_id %}Generating...{% else %}Not queued{% endif %}{% else %}{{ quiz_request.get_status_display }}{% endif %}</span>
+      {% if quiz_request.status == "failed" and quiz_request.error_message %}
+        <button class="btn btn-link btn-sm p-0 ms-2 align-baseline" type="button" data-bs-toggle="collapse" data-bs-target="#problems-{{ quiz_request.id }}" aria-expanded="false" aria-controls="problems-{{ quiz_request.id }}">Details</button>
+        {# linebreaksbr escapes the text first, then turns each line (one problem) into its own line. Never |safe. #}
+        <div class="collapse qef-problems" id="problems-{{ quiz_request.id }}">{{ quiz_request.error_message|linebreaksbr }}</div>
+      {% endif %}
+    </td>
+    <td class="text-end text-nowrap">
+      {% if show_notebooklm and quiz_request.status == "failed" and quiz_request.notebooklm_notebook_id and quiz_request not in upload_requests %}
+        <form class="d-inline" method="post" action="{% url 'quizzes:retry' quiz_request.id %}">
+          {% csrf_token %}
+          <button class="btn btn-outline-secondary btn-sm" type="submit">Retry NotebookLM</button>
+        </form>
+      {% endif %}
+      {# .quiz is the reverse of Quiz.request; it is empty until the request is imported. #}
+      {% if quiz_request.quiz %}
+        <a class="btn btn-accent btn-sm" href="{% url 'quizzes:detail' quiz_request.quiz.id %}">Enter</a>
+        <form class="d-inline" method="post" action="{% url 'quizzes:pin' quiz_request.quiz.id %}">
+          {% csrf_token %}
+          {% if quiz_request.quiz.is_pinned %}
+            <button class="btn btn-sm qef-icon-btn is-pinned" type="submit" title="Unpin" aria-label="Unpin {{ quiz_request.name }}"><i class="fa-solid fa-thumbtack" aria-hidden="true"></i></button>
+          {% else %}
+            <button class="btn btn-sm qef-icon-btn" type="submit" title="Pin" aria-label="Pin {{ quiz_request.name }}"><i class="fa-solid fa-thumbtack" aria-hidden="true"></i></button>
+          {% endif %}
+        </form>
+      {% endif %}
+      {# Opens the shared confirmation pop-up; qef.js copies the URL and name into it. #}
+      <button class="btn btn-sm qef-icon-btn qef-delete-btn" type="button" data-bs-toggle="modal" data-bs-target="#delete-quiz-modal" data-delete-url="{% url 'quizzes:delete' quiz_request.id %}" data-quiz-name="{{ quiz_request.name }}" title="Delete" aria-label="Delete {{ quiz_request.name }}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+    </td>
+  </tr>
+{% empty %}
+  <tr><td colspan="4" class="text-body-secondary">No quizzes yet. Click <strong>Create Quiz</strong> to make your first one.</td></tr>
+{% endfor %}
+<tr id="qef-no-match" hidden><td colspan="4" class="text-body-secondary">No quiz matches your search.</td></tr>

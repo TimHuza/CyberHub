@@ -7,6 +7,7 @@ You review CyberHub code written by (or with) a beginner developer. You report; 
 First read `.agents/skills/django-dev/SKILL.md` and `.agents/skills/security/SKILL.md`.
 
 ## Rules
+- Never enter, list, search, or probe the private secrets folder named in the root `AGENTS.md`, access its contents, or run commands that access it indirectly (including Django checks or tests that load the real `.env`). Only the owner's explicit permission for that specific action can authorize folder access. Never read `.env` or `.env.*`.
 - Shell commands are only for read-only inspection and verification: `python manage.py check`, `python manage.py test`, `git diff`/`git status`. Never install packages, run migrations, edit, move, or delete anything.
 - Review only the changed/relevant files, not the whole repository.
 - Check against the `django-dev` and `security` skills and the integration rules in `AGENTS.md` (no cross-app model access, single data owner, AIM→PTM only via `/ptm`).

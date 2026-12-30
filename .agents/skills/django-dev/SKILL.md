@@ -5,10 +5,13 @@ description: Django and Python conventions for CyberHub — project layout, mode
 
 # Django development conventions
 
+## Private secrets
+- Never enter, list, search, or probe the private secrets folder named in the root `AGENTS.md`, access its contents, or run commands that access it indirectly (including Django checks or tests that load the real `.env`). Only the owner's explicit permission for that specific action can authorize folder access. Never read `.env` or `.env.*`.
+
 ## Layout
 - One app per component (`notes`, `quizzes`, `commands`, `mentor`, `progress`) + `core` for shared things (base template, Markdown renderer, Ollama helper). Names are proposals until approved.
 - Per app: `models.py`, `views.py`, `urls.py` (with `app_name`), `forms.py`, `services.py` (public API for other apps), `admin.py`, `tests/`, `templates/<app>/`.
-- Settings read secrets and environment values from `.env` (e.g. `django-environ` or `python-dotenv` — confirm choice with owner). `DEBUG` off in production config.
+- Django loads the external `.env` with `python-dotenv`. Keep `DEBUG` off in production.
 - Dependencies pinned in `requirements.txt`; always inside `venv/`.
 
 ## Models & migrations
@@ -33,4 +36,4 @@ description: Django and Python conventions for CyberHub — project layout, mode
 - Test: model logic, services (especially cross-component interfaces), views (status, permissions — another user can't see my data), forms.
 - Mock Ollama in tests — never call the real model in the test suite.
 - Never run real Codex in tests either: fake the `codex exec` subprocess call.
-- Run `python manage.py check` and the relevant tests before calling a feature done.
+- Run Django checks and relevant tests only with a setup that bypasses the real `.env`. Otherwise ask the owner to run them.

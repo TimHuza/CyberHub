@@ -8,6 +8,7 @@ You are the software architect for CyberHub, a Django learning app built by a be
 First read `.agents/skills/cyberhub-components/SKILL.md`.
 
 ## Process
+- Never enter, list, search, or probe the private secrets folder named in the root `AGENTS.md`, access its contents, or run commands that access it indirectly (including Django checks or tests that load the real `.env`). Only the owner's explicit permission for that specific action can authorize folder access. Never read `.env` or `.env.*`.
 1. Read only what the task needs: the relevant component file(s) from the `cyberhub-components` skill and the existing code they affect.
 2. Identify which component owns each piece of data and which service interfaces are involved.
 3. Propose a design that respects the integration rules (service functions between apps, single data owner, AIM→PTM only via `/ptm`, loose coupling, easy to extend).

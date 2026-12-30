@@ -1,0 +1,67 @@
+%%{init: {"flowchart": {"wrappingWidth": 400}, "themeCSS": ".node rect { rx: 8px; ry: 8px; } .edgeLabel p { background-color: #07334f !important; color: #f3f8ff !important; border-radius: 3px; padding: 1px 3px; }"}}%%
+flowchart TB
+    User(["Learner"]) --> Browser["Web browser"]
+
+    subgraph Local["Local machine"]
+        subgraph Django["CyberHub · Django application"]
+            UI["Django pages · Accounts sign-in · Core dashboard"]
+
+            NTT["Note Taker · NTT<br/>Markdown notes and folders"]
+            QEF["Quiz Exam Forge · QEF<br/>Quiz requests, questions and attempts"]
+            CLV["Command Library Vault · CLV<br/>Commands, categories and favorites"]
+            AIM["Aster · AI Mentor · AIM<br/>Chats and study commands"]
+            PTM["Progress Tracking Manager · PTM<br/>Activity, statistics, streaks and badges"]
+            Badges["Badges page"]
+            AI["Core · Shared AI client"]
+
+            UI --> NTT & QEF & CLV & AIM & PTM & Badges
+
+            QEF -->|"Reads selected notes and folders"| NTT
+            AIM -->|"Reads notes attached to a chat turn"| NTT
+            AIM -->|"/cmd looks up command links"| CLV
+            AIM -->|"/ptm reads progress · /dstrk reads only the current streak"| PTM
+            Badges -->|"Reads awards and saves featured badge"| PTM
+
+            NTT -.->|"Note created"| PTM
+            QEF -.->|"Quiz imported or completed"| PTM
+            CLV -.->|"Vault activity"| PTM
+            AIM -.->|"Qualifying study commands"| PTM
+
+            AIM -->|"Requests a model reply"| AI
+        end
+
+        DB[("SQLite · App records")]
+        Ollama["Ollama · Local AI model"]
+        Files[("Quiz exchange folder")]
+        NotebookWorker["NotebookLM worker"]
+
+        Django -->|"Django ORM"| DB
+        AI -->|"HTTP over localhost"| Ollama
+        QEF -->|"Exports selected notes and request JSON"| Files
+        Files -->|"Upload Quiz validates and imports quiz JSON"| QEF
+        QEF -->|"Queues an opt-in request"| NotebookWorker
+        NotebookWorker -->|"Writes quiz JSON"| Files
+    end
+
+    Browser -->|"HTTP"| UI
+
+    subgraph External["External quiz generation"]
+        Codex["Codex"]
+        NotebookLM["Google NotebookLM"]
+    end
+
+    Files -->|"Explicitly exported quiz material"| Codex
+    Codex -->|"Returns quiz JSON"| Files
+    NotebookWorker -->|"Sends opted-in notes"| NotebookLM
+    NotebookLM -->|"Returns multiple-choice questions"| NotebookWorker
+
+    classDef default fill:#062b46,stroke:#104b70,color:#f3f8ff
+    classDef component fill:#3a3f45,stroke:#59636e,color:#f2f4f6
+    classDef local fill:#3a3f45,stroke:#59636e,color:#f2f4f6
+    classDef external fill:#3a3f45,stroke:#59636e,color:#f2f4f6
+    class NTT,QEF,CLV,AIM,PTM component
+    class DB,Ollama,Files,NotebookWorker local
+    class Codex,NotebookLM external
+    style Local fill:#282a2c,stroke:#45484c,color:#f2f4f6
+    style Django fill:#303235,stroke:#484b4f,color:#f2f4f6
+    style External fill:#282a2c,stroke:#45484c,color:#f2f4f6
