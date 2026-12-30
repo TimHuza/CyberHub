@@ -7,6 +7,7 @@ app_name = "quizzes"
 urlpatterns = [
     path("", views.home, name="home"),
     path("list/", views.quiz_list, name="list"),
+    path("list/updates/", views.quiz_list_updates, name="list-updates"),
     path("create/", views.quiz_create, name="create"),
     path("upload/", views.quiz_upload, name="upload"),
     path("<int:pk>/", views.quiz_detail, name="detail"),

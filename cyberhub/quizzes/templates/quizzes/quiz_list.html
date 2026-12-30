@@ -1,4 +1,5 @@
 {% extends "quizzes/qef_base.html" %}
+{% load static %}
 
 {% block title %}Quizzes · CyberHub{% endblock %}
 
@@ -21,12 +22,9 @@
   </div>
   <div class="d-flex gap-2">
     <button class="btn btn-accent" type="button" data-bs-toggle="modal" data-bs-target="#create-quiz-modal">Create Quiz</button>
-    {% if upload_requests %}
-      <button class="btn btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#upload-quiz-modal">Upload Quiz <span class="badge text-bg-success">{{ upload_requests|length }}</span></button>
-    {% else %}
-      {# A disabled button shows no tooltip, so the wrapper carries it. #}
-      <span class="d-inline-block" tabindex="0" title="No quizzes are ready yet."><button class="btn btn-outline-secondary" type="button" disabled>Upload Quiz</button></span>
-    {% endif %}
+    <span id="qef-upload-trigger" class="d-inline-block"{% if not upload_requests %} tabindex="0" title="No quizzes are ready yet."{% endif %}>
+      <button id="qef-upload-button" class="btn btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#upload-quiz-modal"{% if not upload_requests %} disabled{% endif %}>Upload Quiz <span id="qef-upload-count" class="badge text-bg-success{% if not upload_requests %} d-none{% endif %}">{{ upload_requests|length }}</span></button>
+    </span>
   </div>
 </div>
 
@@ -40,49 +38,13 @@
         <th scope="col" class="text-end">Actions</th>
       </tr>
     </thead>
-    <tbody>
-      {% for quiz_request in quiz_requests %}
-        <tr data-name="{{ quiz_request.name|lower }}">
-          <td class="text-break">{{ quiz_request.name }}</td>
-          <td class="text-center">{{ quiz_request.number_of_questions }}</td>
-          <td>
-            <span class="qef-status qef-status-{{ quiz_request.status }}">{% if quiz_request.status == "waiting" %}{% if quiz_request.notebooklm_notebook_id %}Generating...{% else %}Not queued{% endif %}{% else %}{{ quiz_request.get_status_display }}{% endif %}</span>
-            {% if quiz_request.status == "failed" and quiz_request.error_message %}
-              <button class="btn btn-link btn-sm p-0 ms-2 align-baseline" type="button" data-bs-toggle="collapse" data-bs-target="#problems-{{ quiz_request.id }}" aria-expanded="false" aria-controls="problems-{{ quiz_request.id }}">Details</button>
-              {# linebreaksbr escapes the text first, then turns each line (one problem) into its own line. Never |safe. #}
-              <div class="collapse qef-problems" id="problems-{{ quiz_request.id }}">{{ quiz_request.error_message|linebreaksbr }}</div>
-            {% endif %}
-          </td>
-          <td class="text-end text-nowrap">
-            {% if form.show_notebooklm and quiz_request.status == "failed" and quiz_request.notebooklm_notebook_id and quiz_request not in upload_requests %}
-              <form class="d-inline" method="post" action="{% url 'quizzes:retry' quiz_request.id %}">
-                {% csrf_token %}
-                <button class="btn btn-outline-secondary btn-sm" type="submit">Retry NotebookLM</button>
-              </form>
-            {% endif %}
-            {# .quiz is the reverse of Quiz.request; it is empty until the request is imported. #}
-            {% if quiz_request.quiz %}
-              <a class="btn btn-accent btn-sm" href="{% url 'quizzes:detail' quiz_request.quiz.id %}">Enter</a>
-              <form class="d-inline" method="post" action="{% url 'quizzes:pin' quiz_request.quiz.id %}">
-                {% csrf_token %}
-                {% if quiz_request.quiz.is_pinned %}
-                  <button class="btn btn-sm qef-icon-btn is-pinned" type="submit" title="Unpin" aria-label="Unpin {{ quiz_request.name }}"><i class="fa-solid fa-thumbtack" aria-hidden="true"></i></button>
-                {% else %}
-                  <button class="btn btn-sm qef-icon-btn" type="submit" title="Pin" aria-label="Pin {{ quiz_request.name }}"><i class="fa-solid fa-thumbtack" aria-hidden="true"></i></button>
-                {% endif %}
-              </form>
-            {% endif %}
-            {# Opens the shared confirmation pop-up; qef.js copies the URL and name into it. #}
-            <button class="btn btn-sm qef-icon-btn qef-delete-btn" type="button" data-bs-toggle="modal" data-bs-target="#delete-quiz-modal" data-delete-url="{% url 'quizzes:delete' quiz_request.id %}" data-quiz-name="{{ quiz_request.name }}" title="Delete" aria-label="Delete {{ quiz_request.name }}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
-          </td>
-        </tr>
-      {% empty %}
-        <tr><td colspan="4" class="text-body-secondary">No quizzes yet. Click <strong>Create Quiz</strong> to make your first one.</td></tr>
-      {% endfor %}
-      <tr id="qef-no-match" hidden><td colspan="4" class="text-body-secondary">No quiz matches your search.</td></tr>
+    <tbody id="qef-request-rows" data-updates-url="{% url 'quizzes:list-updates' %}">
+      {% include "quizzes/_quiz_request_rows.html" %}
     </tbody>
   </table>
 </div>
+
+{{ quiz_list_state|json_script:"qef-list-state" }}
 
 {# Create Quiz pop-up. data-open-on-load re-opens it when the form came back with errors (qef.js). #}
 <div class="modal fade" id="create-quiz-modal" tabindex="-1" aria-labelledby="create-quiz-title" aria-hidden="true" data-open-on-load="{% if open_create_modal %}true{% else %}false{% endif %}">
@@ -172,7 +134,6 @@
 </div>
 
 {# Upload Quiz pop-up: only the quizzes UploadQuizForm will accept (services.importable_requests). #}
-{% if upload_requests %}
 <div class="modal fade" id="upload-quiz-modal" tabindex="-1" aria-labelledby="upload-quiz-title" aria-hidden="true">
   <div class="modal-dialog modal-dialog-scrollable">
     <form class="modal-content qef-modal" method="post" action="{% url 'quizzes:upload' %}">
@@ -183,28 +144,21 @@
       </div>
 
       <div class="modal-body">
-        <fieldset>
+        <fieldset id="qef-upload-choices">
           <legend class="form-label fs-6">Quizzes ready to import</legend>
-          {% for quiz_request in upload_requests %}
-            <div class="form-check qef-upload-row">
-              <input class="form-check-input" type="radio" name="quiz_request" value="{{ quiz_request.id }}" id="upload-{{ quiz_request.id }}" required{% if forloop.first %} checked{% endif %}>
-              <label class="form-check-label" for="upload-{{ quiz_request.id }}">
-                <span class="fw-semibold text-break">{{ quiz_request.name }}</span>
-                <span class="d-block small text-body-secondary">{{ quiz_request.number_of_questions }} questions · {{ quiz_request.created_at|date:"j M Y, H:i" }}{% if quiz_request.status == "failed" %} · failed before, try again{% endif %}</span>
-              </label>
-            </div>
-          {% endfor %}
+          <div id="qef-upload-options">
+            {% include "quizzes/_quiz_upload_choices.html" %}
+          </div>
         </fieldset>
       </div>
 
       <div class="modal-footer">
         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-        <button type="submit" class="btn btn-accent">Import</button>
+        <button id="qef-upload-submit" type="submit" class="btn btn-accent"{% if not upload_requests %} disabled{% endif %}>Import</button>
       </div>
     </form>
   </div>
 </div>
-{% endif %}
 
 {# Delete confirmation, shared by every row. The empty action posts back to this page (refused) if qef.js didn't run. #}
 <div class="modal fade" id="delete-quiz-modal" tabindex="-1" aria-labelledby="delete-quiz-title" aria-hidden="true">
@@ -226,4 +180,8 @@
     </form>
   </div>
 </div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="{% static 'quizzes/js/qef.js' %}?v=5"></script>
 {% endblock %}

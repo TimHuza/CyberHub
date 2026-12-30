@@ -18,6 +18,7 @@ from quizzes.tests.test_quiz_import import mc_question, quiz_data, tf_question
 User = get_user_model()
 
 LIST_URL = reverse("quizzes:list")
+LIST_UPDATES_URL = reverse("quizzes:list-updates")
 CREATE_URL = reverse("quizzes:create")
 UPLOAD_URL = reverse("quizzes:upload")
 
@@ -44,7 +45,7 @@ class QuizViewTests(TestCase):
 
     def test_pages_need_login(self):
         self.client.logout()
-        for method, url in [("get", LIST_URL), ("post", CREATE_URL)]:
+        for method, url in [("get", LIST_URL), ("get", LIST_UPDATES_URL), ("post", CREATE_URL)]:
             with self.subTest(url=url):
                 response = getattr(self.client, method)(url)
                 self.assertEqual(response.status_code, 302)
@@ -52,6 +53,7 @@ class QuizViewTests(TestCase):
 
     def test_list_refuses_post_and_create_refuses_get(self):
         self.assertEqual(self.client.post(LIST_URL).status_code, 405)
+        self.assertEqual(self.client.post(LIST_UPDATES_URL).status_code, 405)
         self.assertEqual(self.client.get(CREATE_URL).status_code, 405)
 
     # --- Quiz page ---
@@ -268,7 +270,56 @@ class QuizUploadAndDetailViewTests(TestCase):
     def test_upload_button_is_disabled_when_nothing_is_ready(self):
         response = self.client.get(LIST_URL)
         self.assertContains(response, "No quizzes are ready yet.")
-        self.assertNotContains(response, 'id="upload-quiz-modal"')
+        self.assertContains(response, 'id="upload-quiz-modal"')
+        self.assertContains(response, 'id="qef-upload-submit" type="submit" class="btn btn-accent" disabled')
+        self.assertNotContains(response, 'name="quiz_request"')
+
+    def test_poll_updates_a_generating_request_and_its_upload_choice(self):
+        self.quiz_request.notebooklm_notebook_id = "notebook-id"
+        self.quiz_request.notebooklm_profile = "study"
+        self.quiz_request.status = QuizRequest.Status.GENERATING
+        self.quiz_request.save()
+        theirs = QuizRequest.objects.create(
+            user=self.other_user, name="Other user's quiz", stamp="2026-12-01-1002",
+            number_of_questions=8, status=QuizRequest.Status.READY,
+        )
+        quiz_dir = self.sources / "quizzes"
+        (quiz_dir / f"{theirs.stamp}-quiz.json").write_text(json.dumps(self.valid_quiz()), encoding="utf-8")
+        page = self.client.get(LIST_URL)
+
+        response = self.client.get(LIST_UPDATES_URL)
+        generating = response.json()
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertEqual(generating["state"], page.context["quiz_list_state"])
+        self.assertIn("data-qef-pending", generating["rows_html"])
+        self.assertEqual(generating["upload_count"], 0)
+
+        self.write_quiz_file(self.valid_quiz())
+        self.quiz_request.status = QuizRequest.Status.READY
+        self.quiz_request.save()
+        ready = self.client.get(LIST_UPDATES_URL).json()
+
+        self.assertNotEqual(ready["state"], generating["state"])
+        self.assertNotIn("data-qef-pending", ready["rows_html"])
+        self.assertIn(">Ready</span>", ready["rows_html"])
+        self.assertEqual(ready["upload_count"], 1)
+        self.assertIn(f'id="upload-{self.quiz_request.pk}"', ready["upload_choices_html"])
+        self.assertNotIn(f'id="upload-{theirs.pk}"', ready["upload_choices_html"])
+        self.assertNotIn("Other user", ready["rows_html"])
+
+    def test_poll_shows_failed_request_details_and_retry(self):
+        self.quiz_request.notebooklm_notebook_id = "notebook-id"
+        self.quiz_request.status = QuizRequest.Status.FAILED
+        self.quiz_request.error_message = "Check NotebookLM <sign-in>."
+        self.quiz_request.save()
+
+        with self.settings(QEF_NOTEBOOKLM_USER_ID=str(self.user.pk)):
+            failed = self.client.get(LIST_UPDATES_URL).json()
+
+        self.assertIn("Check NotebookLM &lt;sign-in&gt;.", failed["rows_html"])
+        self.assertIn(reverse("quizzes:retry", args=[self.quiz_request.pk]), failed["rows_html"])
+        self.assertNotIn("data-qef-pending", failed["rows_html"])
+        self.assertEqual(failed["upload_count"], 0)
 
     # --- Upload Quiz ---
 
